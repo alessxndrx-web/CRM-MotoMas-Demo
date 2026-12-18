@@ -211,7 +211,7 @@ export async function cancelPaymentRequestAction(input: {
     if (scope.level === "branch" && request.branch.code !== scope.branchCode) {
       return { ok: false, error: "Esta solicitud no está en tu alcance." };
     }
-    if (scope.level === "personal" && request.createdById !== scope.userId) {
+    if (scope.level === "personal" && (request.branch.code!==scope.branchCode||request.createdById !== scope.userId)) {
       return { ok: false, error: "Esta solicitud no está en tu alcance." };
     }
     if (request.status === "PAGADA") {

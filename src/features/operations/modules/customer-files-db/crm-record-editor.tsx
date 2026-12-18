@@ -16,11 +16,12 @@ export function CrmRecordEditor({record}:{record:EditableCrmRecord}) {
   const [pending,startTransition]=useTransition();
   const [message,setMessage]=useState("");
   const [confirm,setConfirm]=useState(false);
+  const [reason,setReason]=useState("")
   const [fields,setFields]=useState(record);
   function run(operation:"save"|"archive"|"restore") {
     setMessage("");
     startTransition(async()=>{
-      const result=await manageCrmRecordAction({...fields,id:record.id,kind:record.kind,updatedAt:record.updatedAt,operation});
+      const result=await manageCrmRecordAction({...fields,reason,id:record.id,kind:record.kind,updatedAt:record.updatedAt,operation});
       setMessage(result.ok ? "Cambio guardado." : result.error ?? "No se pudo guardar.");
       if(result.ok){setConfirm(false);router.refresh();}
     });
@@ -32,6 +33,7 @@ export function CrmRecordEditor({record}:{record:EditableCrmRecord}) {
   return <form className="space-y-3 rounded-xl border border-slate-200 p-5" onSubmit={(event)=>{event.preventDefault();run("save");}}>
     <p className="font-semibold">{record.name} · {record.branchName}{record.archived ? " · Eliminado del listado activo" : ""}</p>
     <div className="grid gap-3 md:grid-cols-2">{keys.map((key)=><label key={key} className="text-sm">{labels[key]}<input className="mt-1 block h-10 w-full rounded-lg border border-slate-300 bg-sb-surface px-3" value={fields[key]} onChange={(event)=>setFields({...fields,[key]:event.target.value})} /></label>)}</div>
+    <label className="block">Motivo para archivar o restaurar<input className="block w-full rounded border p-2" maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label>
     <div className="flex flex-wrap gap-2">
       <Button disabled={pending} type="submit">Guardar cambios</Button>
       {record.archived ? <Button disabled={pending} type="button" variant="secondary" onClick={()=>run("restore")}>Restaurar</Button> : <Button disabled={pending} type="button" variant="danger" onClick={()=>setConfirm(true)}>Eliminar del listado</Button>}

@@ -65,12 +65,6 @@ export const movementTypeLabels: Record<string, string> = {
 export const egressReasons = [
   { value: "SOLD", label: "Venta", status: "SOLD", movement: "VENTA" },
   { value: "DELIVERED", label: "Entrega", status: "DELIVERED", movement: "ENTREGA" },
-  {
-    value: "TRANSFERRED_OUT",
-    label: "Traslado a otra sucursal",
-    status: "EXITED",
-    movement: "TRASLADO_SALIDA",
-  },
   { value: "ADJUSTMENT", label: "Ajuste de inventario", status: "EXITED", movement: "AJUSTE" },
   { value: "CANCELLED", label: "Cancelación", status: "CANCELLED", movement: "EGRESO" },
   { value: "OTHER", label: "Otro / baja", status: "EXITED", movement: "EGRESO" },

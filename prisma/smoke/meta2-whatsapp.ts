@@ -50,6 +50,7 @@ const APP_SECRET = "smoke-meta2-app-secret";
 process.env.META_APP_SECRET = APP_SECRET;
 process.env.META_WEBHOOK_VERIFY_TOKEN = "smoke-meta2-verify";
 process.env.META_PAGE_ACCESS_TOKEN = "smoke-meta2-page-token";
+process.env.WHATSAPP_SEND_ENABLED="true";
 process.env.WHATSAPP_ACCESS_TOKEN = "smoke-meta2-wa-token";
 process.env.WHATSAPP_PHONE_NUMBER_ID = "1234567890";
 
@@ -250,7 +251,7 @@ async function main() {
     where: { role: "ADMIN" },
     select: { id: true },
   });
-  const actorId = adminUser?.id ?? "smoke-meta2-actor";
+  const actorId = adminUser?.id ?? (await prisma.user.create({data:{name:TAG,email:TAG.toLowerCase()+"-admin@example.invalid",role:"ADMIN",passwordHash:"disabled"}})).id;
 
   /*
    * Patch CRM-AUD1 — el usuario sin permiso de esta prueba es REAL.
@@ -431,6 +432,7 @@ async function main() {
     data: {
       direction: "ENTRANTE",
       phone: PHONE_WINDOW,
+      businessNumberId:process.env.WHATSAPP_PHONE_NUMBER_ID,
       waMessageId: `wamid.${TAG}-OLD`,
       body: "Mensaje viejo",
       status: "ENTREGADO",
@@ -668,6 +670,7 @@ async function main() {
 }
 
 async function cleanup() {
+  await prisma.user.deleteMany({where:{email:TAG.toLowerCase()+"-admin@example.invalid"}});
   await prisma.user.deleteMany({
     where: { email: { startsWith: `${TAG.toLowerCase()}-restringido` } },
   });

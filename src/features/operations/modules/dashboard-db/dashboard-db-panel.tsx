@@ -121,8 +121,8 @@ function SellerDashboard({
     <section className="space-y-6">
       <PageHeader
         actions={
-          <Link className={dashboardCta} href="/panel/leads">
-            Registrar o contactar lead
+          <Link className={dashboardCta} href="/panel/clientes">
+            Registrar o contactar cliente
             <ArrowRight className="h-4 w-4" />
           </Link>
         }

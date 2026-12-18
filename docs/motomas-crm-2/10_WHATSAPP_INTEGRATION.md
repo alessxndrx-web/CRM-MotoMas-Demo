@@ -1,0 +1,7 @@
+# 10 WHATSAPP INTEGRATION
+
+VERIFIED en simulación · b6c4c19 y 040bdf3. En Clientes → Equipo, registrar primero la línea principal. Al existir cualquier fila de MessagingLine deja de aplicarse el número por defecto, incluso con todas las filas deshabilitadas. La sede vacía significa acceso compartido. Guardar los tokens solo en servidor como WHATSAPP_ACCESS_TOKEN_<id>. Mantener WHATSAPP_SEND_ENABLED y WHATSAPP_MEDIA_ENABLED apagados. El token general solo sirve para la línea principal. El servicio procesa estados tempranos, duplicados y ecos sin adjudicar empleado. La ventana de respuesta se calcula por línea.
+
+GET /api/crm/adjuntos/[messageId] revalida cliente y línea y registra MEDIA_REQUESTED. fetchMedia limita tamaño a 5 MiB y comprueba dominio, tipo declarado, longitud y SHA-256. No realiza análisis antimalware. Los adjuntos de salida, historial importado, política de purga y recuperación automática de envíos inciertos quedan fuera de la certificación.
+
+BLOCKED real · Confirmar cuenta, número, elegibilidad de coexistencia, consentimiento, permisos, suscripciones, plantillas y tarifas. Probar en entorno de proveedor autorizado con teléfonos de prueba y comprobar eco móvil, expiración y adjuntos. No conectar números existentes durante estos ensayos. Referencias de Meta para [coexistencia](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users/) y [medios](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media/).

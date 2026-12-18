@@ -733,6 +733,7 @@ async function cleanup() {
   await prisma.lead.deleteMany({ where });
   await prisma.customer.deleteMany({ where });
   await prisma.motorcycleUnit.deleteMany({ where });
+  await prisma.userAuditLog.deleteMany({where:{actor:{branchId:branch.id},action:"CUSTOMER_ASSIGNED"}});
   await prisma.user.deleteMany({ where: { email: { startsWith: TAG.toLowerCase() } } });
   await prisma.branch.delete({ where: { id: branch.id } });
 }

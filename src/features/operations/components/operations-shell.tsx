@@ -251,7 +251,7 @@ export function OperationsShell({ children, initialSession }: OperationsShellPro
 
   const helpPath = isHelpPath(pathname) || isAppearancePath(pathname);
   if (session.role === "Vendedor Call Center" && pathname !== "/panel" && !isCallCenterRoute(pathname)) {
-    return <RestrictedScreen role="Vendedor Call Center" title="Acceso restringido" message="Tu trabajo se encuentra en Clientes, Leads, Expedientes, Inventario, Reservas y Actividades." actionHref="/panel/leads" actionLabel="Ir a Leads"/>;
+    return <RestrictedScreen role="Vendedor Call Center" title="Acceso restringido" message="Tu trabajo se encuentra en Clientes, Comunicaciones, Inventario, Reservas y Actividades." actionHref="/panel/clientes/atencion" actionLabel="Ir a Comunicaciones"/>;
   }
   const restriction = restrictions.find(
     (entry) =>

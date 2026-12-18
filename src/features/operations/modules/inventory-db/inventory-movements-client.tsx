@@ -62,7 +62,7 @@ export function InventoryMovementsClient({
   const egressableUnits = useMemo(
     () =>
       units.filter(
-        (unit) => !unit.exitDate && !["EXITED", "SOLD", "DELIVERED", "CANCELLED"].includes(unit.status),
+        (unit) => !unit.exitDate && !["IN_TRANSFER", "EXITED", "SOLD", "DELIVERED", "CANCELLED"].includes(unit.status),
       ),
     [units],
   );
@@ -211,7 +211,7 @@ export function InventoryMovementsClient({
             </span>
             <div>
               <h3 className="text-base font-semibold text-slate-900">Registrar egreso</h3>
-              <p className="text-xs text-slate-500">Baja o salida de una unidad.</p>
+              <p className="text-xs text-slate-500">Baja o salida de una unidad. <a className="underline" href="/panel/traslados">Trasladar entre sucursales</a></p>
             </div>
           </div>
 

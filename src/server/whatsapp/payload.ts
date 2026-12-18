@@ -40,6 +40,10 @@ export const WHATSAPP_WEBHOOK_OBJECT = "whatsapp_business_account";
 export const WHATSAPP_WEBHOOK_FIELD = "messages";
 
 export type WhatsAppInboundMessage = {
+  mediaId?: string;
+  mobile?: boolean;
+  businessNumberId?: string;
+  sentAt?: number;
   waMessageId: string;
   from: string;
   /** Sólo `text` produce cuerpo. Otros tipos se registran igual, sin cuerpo. */
@@ -48,6 +52,7 @@ export type WhatsAppInboundMessage = {
 };
 
 export type WhatsAppStatusUpdate = {
+  businessNumberId?: string;
   waMessageId: string;
   status: WhatsAppMessageStatusValue;
   /** El valor crudo de Meta, para poder registrar uno que no conocemos. */
@@ -97,12 +102,25 @@ function parseInboundMessage(value: unknown): WhatsAppInboundMessage | null {
     body = str(value.text.body);
   }
 
-  return { waMessageId, from, type, body };
+  const seconds = Number(value.timestamp);
+  const sentAt =
+    Number.isFinite(seconds) && seconds > 0 && seconds * 1000 <= Date.now()
+      ? seconds * 1000
+      : undefined;
+  const media = value[type];
+  const mediaId =
+    ["image", "audio", "video", "document", "sticker"].includes(type) &&
+    isRecord(media)
+      ? (str(media.id) ?? undefined)
+      : undefined;
+  if (mediaId && isRecord(media)) body = str(media.caption);
+  return { waMessageId, from, type, body, sentAt, mediaId };
 }
 
-function parseStatusUpdate(
-  value: unknown,
-): { parsed: WhatsAppStatusUpdate | null; unknownStatus: string | null } {
+function parseStatusUpdate(value: unknown): {
+  parsed: WhatsAppStatusUpdate | null;
+  unknownStatus: string | null;
+} {
   if (!isRecord(value)) return { parsed: null, unknownStatus: null };
   const waMessageId = str(value.id);
   const rawStatus = str(value.status);
@@ -149,15 +167,35 @@ export function collectWhatsAppEvents(
 
   for (const entry of payload.entry ?? []) {
     for (const change of entry?.changes ?? []) {
-      if (!change || change.field !== WHATSAPP_WEBHOOK_FIELD) continue;
+      if (
+        !change ||
+        (change.field !== WHATSAPP_WEBHOOK_FIELD &&
+          change.field !== "smb_message_echoes")
+      )
+        continue;
       if (!isRecord(change.value)) continue;
 
       const value = change.value;
 
+      const businessNumberId = isRecord(value.metadata)
+        ? (str(value.metadata.phone_number_id) ?? undefined)
+        : undefined;
+      if (change.field === "smb_message_echoes") {
+        if (Array.isArray(value.message_echoes))
+          for (const raw of value.message_echoes) {
+            const message = isRecord(raw)
+              ? parseInboundMessage({ ...raw, from: raw.to })
+              : null;
+            if (message)
+              inbound.push({ ...message, businessNumberId, mobile: true });
+            else ignored.push("eco-sin-destinatario");
+          }
+        continue;
+      }
       if (Array.isArray(value.messages)) {
         for (const raw of value.messages) {
           const message = parseInboundMessage(raw);
-          if (message) inbound.push(message);
+          if (message) inbound.push({ ...message, businessNumberId });
           else ignored.push("mensaje-malformado");
         }
       }
@@ -165,8 +203,9 @@ export function collectWhatsAppEvents(
       if (Array.isArray(value.statuses)) {
         for (const raw of value.statuses) {
           const { parsed, unknownStatus } = parseStatusUpdate(raw);
-          if (parsed) statuses.push(parsed);
-          else if (unknownStatus) ignored.push(`estado-desconocido:${unknownStatus}`);
+          if (parsed) statuses.push({ ...parsed, businessNumberId });
+          else if (unknownStatus)
+            ignored.push(`estado-desconocido:${unknownStatus}`);
           else ignored.push("estado-malformado");
         }
       }

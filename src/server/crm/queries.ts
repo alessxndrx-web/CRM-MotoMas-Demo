@@ -128,12 +128,7 @@ async function resolveBranchId(branchCode: string): Promise<string | null> {
   return branch?.id ?? null;
 }
 
-/** Leads visible for a scope: assigned OR created by the seller in personal mode. */
-function personalLeadFilter(userId: string): Prisma.LeadWhereInput {
-  return {
-    OR: [{ assignedSellerId: userId }, { createdById: userId }],
-  };
-}
+import {personalCustomer,personalLead,personalFile} from "@/server/crm/scope"
 
 /**
  * Patch CRM-QA1 — lo que hay que traer del lead para poder pintar su moto.
@@ -224,7 +219,7 @@ function mapLeadMotorcycle(
  * `null` significa «este alcance no alcanza a nada»: el llamante devuelve vacío,
  * que es fallar cerrado.
  */
-async function leadListWhere(
+export async function leadListWhere(
   scope: CrmScope,
   filters: CrmListFilters,
 ): Promise<Prisma.LeadWhereInput | null> {
@@ -234,7 +229,7 @@ async function leadListWhere(
     if (!branchId) return null;
     where = { branchId };
   } else if (scope.level === "personal") {
-    where = personalLeadFilter(scope.userId);
+    where = personalLead(scope);
   }
 
   where = { AND: [where, { archivedAt: null }] };
@@ -400,8 +395,8 @@ export async function getLeadDetail(
   if (!isDatabaseConfigured()) return null;
   const prisma = getPrisma();
 
-  const lead = await prisma.lead.findUnique({
-    where: { id: leadId },
+  const lead = await prisma.lead.findFirst({
+    where: { id: leadId,...scope.level==="personal"?personalLead(scope):{} },
     include: leadInclude,
   });
   if (!lead) return null;
@@ -439,7 +434,7 @@ export async function getLeadDetail(
  * `null` significa «este alcance no alcanza a nada» y el llamante devuelve vacío
  * — falla cerrado, no abierto.
  */
-async function customerScopeFilter(
+export async function customerScopeFilter(
   scope: CrmScope,
 ): Promise<Prisma.CustomerWhereInput | null> {
   if (scope.level === "branch") {
@@ -448,17 +443,7 @@ async function customerScopeFilter(
     return { branchId };
   }
   if (scope.level === "personal") {
-    return {
-      OR: [
-        // Patch CRM-QA1. La cartera asignada es la primera via de acceso de un
-        // vendedor a un cliente: antes solo llegaba a el a traves de un lead o
-        // de un expediente, asi que un cliente reasignado quedaba invisible para
-        // quien acababa de recibirlo.
-        { assignedSellerId: scope.userId },
-        { leads: { some: personalLeadFilter(scope.userId) } },
-        { customerFiles: { some: { sellerId: scope.userId } } },
-      ],
-    };
+    return personalCustomer(scope);
   }
   return {};
 }
@@ -483,6 +468,8 @@ async function customerListWhere(
           { name: { contains: search.text, mode: "insensitive" } },
           { email: { contains: search.text, mode: "insensitive" } },
           { cedula: { contains: search.text, mode: "insensitive" } },
+          ...(/^[\d-]{3,}[a-z]?$/i.test(search.text) && search.digits.length>=3 ? [{cedulaNormalized:{contains:search.text.replace(/-/g,"").toUpperCase()}}]:[]),
+          { foreignId: { equals: search.text.toUpperCase() } },
           ...(search.digits.length >= 3
             ? [{ phoneNormalized: { contains: search.digits } }]
             : []),
@@ -524,12 +511,7 @@ export async function listCustomerFiles(
     if (!branchId) return [];
     where = { branchId };
   } else if (scope.level === "personal") {
-    where = {
-      OR: [
-        { sellerId: scope.userId },
-        { lead: { is: personalLeadFilter(scope.userId) } },
-      ],
-    };
+    where = personalFile(scope);
   }
 
   const files = await prisma.customerFile.findMany({
@@ -549,8 +531,8 @@ export async function getCustomerFileDetail(
   if (!isDatabaseConfigured()) return null;
   const prisma = getPrisma();
 
-  const file = await prisma.customerFile.findUnique({
-    where: { id },
+  const file = await prisma.customerFile.findFirst({
+    where: { id,...scope.level==="personal"?personalFile(scope):{} },
     include: {
       branch: true,
       seller: true,
@@ -569,14 +551,6 @@ export async function getCustomerFileDetail(
   if (scope.level === "branch" && file.branch.code !== scope.branchCode) {
     return null;
   }
-  if (scope.level === "personal") {
-    const owned =
-      file.sellerId === scope.userId ||
-      file.lead?.assignedSellerId === scope.userId ||
-      file.lead?.createdById === scope.userId;
-    if (!owned) return null;
-  }
-
   return {
     ...mapCustomerFile(file),
     customer: mapCustomer(file.customer),
@@ -625,32 +599,33 @@ export async function getCustomerDetail(
   customerId: string,
 ): Promise<CustomerDetailDTO | null> {
   if (!isDatabaseConfigured()) return null;
-  if (!(await canAccessCustomer(scope, customerId))) return null;
-
+  const access=await customerScopeFilter(scope)
+  if(!access)return null
   const prisma = getPrisma();
-  const customer = await prisma.customer.findUnique({
-    where: { id: customerId },
+  const customer = await prisma.customer.findFirst({
+    where: { id: customerId,AND:[access] },
     include: { branch: true, assignedSeller: true, assignedBy: true },
   });
   if (!customer) return null;
 
   const now = new Date();
+  const location=scope.level==="global"?{}:{branchId:customer.branchId}
   const [leads, activities, files, reservations, payments, sales, nextActivity] =
     await Promise.all([
       prisma.lead.findMany({
-        where: { customerId },
+        where: { customerId,...location },
         include: { assignedSeller: true },
         orderBy: { createdAt: "desc" },
         take: 20,
       }),
       prisma.activity.findMany({
-        where: { OR: [{ customerId }, { lead: { is: { customerId } } }] },
+        where: { ...location,OR: [{ customerId }, { lead: { is: { customerId } } }] },
         include: { user: true },
         orderBy: { createdAt: "desc" },
         take: 15,
       }),
       prisma.customerFile.findMany({
-        where: { customerId },
+        where: { customerId,...location },
         include: {
           seller: true,
           creditApplication: { select: { id: true, status: true } },
@@ -660,7 +635,7 @@ export async function getCustomerDetail(
         take: 20,
       }),
       prisma.reservation.findMany({
-        where: { customerId },
+        where: { customerId,...location },
         include: {
           motorcycleUnit: { select: { name: true, chassisNumber: true } },
           // Patch CRM-INT1 — varios por reserva: cuenta el último.
@@ -675,19 +650,19 @@ export async function getCustomerDetail(
         take: 20,
       }),
       prisma.paymentRequest.findMany({
-        where: { customerId },
+        where: { customerId,...location },
         orderBy: { createdAt: "desc" },
         take: 20,
       }),
       prisma.sale.findMany({
-        where: { customerId },
+        where: { customerId,...location },
         include: { motorcycleUnit: { select: { name: true } } },
         orderBy: { soldAt: "desc" },
         take: 20,
       }),
       prisma.activity.findFirst({
         where: {
-          OR: [{ customerId }, { lead: { is: { customerId } } }],
+          ...location,OR: [{ customerId }, { lead: { is: { customerId } } }],
           status: "PENDIENTE",
           scheduledAt: { gte: now },
         },

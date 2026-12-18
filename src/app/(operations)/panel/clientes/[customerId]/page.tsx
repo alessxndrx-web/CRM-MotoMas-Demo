@@ -1,3 +1,4 @@
+import {Desk} from "@/features/operations/modules/customers-db/desk"
 import { notFound } from "next/navigation";
 
 import { PageHeader } from "@/components/ui/page-header";
@@ -38,8 +39,9 @@ export const dynamic = "force-dynamic";
  * líder y un gerente, a su sucursal; un administrador, a todo.
  */
 export default async function CustomerDetailPage({
-  params,
+  params,searchParams,
 }: {
+  searchParams:Promise<{line?:string}>;
   params: Promise<{ customerId: string }>;
 }) {
   const session = await requireAuth();
@@ -74,6 +76,7 @@ export default async function CustomerDetailPage({
         description="Todo lo que este cliente tiene abierto, y qué toca hacer a continuación."
         title={detail.customer.name}
       />
+      <Desk id={customerId} line={(await searchParams).line}/>
       <CustomerDetailPanel
         branches={branches}
         canChangeBranch={canChangeBranch}
