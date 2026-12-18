@@ -1,3 +1,4 @@
+import { activeLines } from "@/server/whatsapp/lines";
 import { Prisma } from "@prisma/client";
 
 import { phoneMatchKeys, whatsAppPhone } from "@/server/crm/shared";
@@ -19,7 +20,6 @@ import {
   isWithinServiceWindow,
   shouldAdvanceStatus,
   whatsAppSendErrorMessages,
-  type WhatsAppMessageStatusValue,
   type WhatsAppSendErrorCode,
   type WhatsAppSendResult,
 } from "@/server/whatsapp/shared";
@@ -100,12 +100,15 @@ export async function resolveOwnerByPhone(phone: string): Promise<{
     ...customers.map((customer) => customer.id),
     ...leads.flatMap((lead) => (lead.customerId ? [lead.customerId] : [])),
   ]);
-  if (owners.size > 1) return { leadId: null, customerId: null, ambiguous: true };
+  if (owners.size > 1)
+    return { leadId: null, customerId: null, ambiguous: true };
   if (owners.size === 1) {
     const [customerId] = [...owners];
     const lead = leads.find((row) => row.customerId === customerId);
     return { leadId: lead?.id ?? null, customerId, ambiguous: false };
   }
+  if (leads.length > 1)
+    return { leadId: null, customerId: null, ambiguous: true };
   return { leadId: leads[0]?.id ?? null, customerId: null, ambiguous: false };
 }
 
@@ -115,9 +118,18 @@ export async function resolveOwnerByPhone(phone: string): Promise<{
  * panel (`8888XXXX`) no veía nunca lo que el cliente escribió desde
  * `505 8888XXXX` y toda respuesta salía «fuera de ventana».
  */
-export async function lastInboundAt(phone: string): Promise<Date | null> {
+export async function lastInboundAt(
+  phone: string,
+  line = process.env.WHATSAPP_PHONE_NUMBER_ID,
+  customerId?: string,
+): Promise<Date | null> {
   const row = await getPrisma().whatsAppMessage.findFirst({
-    where: { phone: { in: phoneMatchKeys(phone) }, direction: "ENTRANTE" },
+    where: {
+      businessNumberId: line ?? null,
+      customerId,
+      phone: { in: phoneMatchKeys(phone) },
+      direction: "ENTRANTE",
+    },
     orderBy: { createdAt: "desc" },
     select: { createdAt: true },
   });
@@ -138,6 +150,9 @@ function failure(
 }
 
 async function persistOutcome(input: {
+  senderId?: string;
+  line?: string;
+  customerId?: string;
   phone: string;
   body: string | null;
   templateName: string | null;
@@ -149,7 +164,9 @@ async function persistOutcome(input: {
     return failure(result.failure.code, result.failure.detail);
   }
 
-  const owner = await resolveOwnerByPhone(phone);
+  const owner = input.customerId
+    ? { customerId: input.customerId, leadId: null }
+    : await resolveOwnerByPhone(phone);
   const prisma = getPrisma();
 
   if (!result.ok) {
@@ -158,6 +175,9 @@ async function persistOutcome(input: {
     await prisma.whatsAppMessage.create({
       data: {
         direction: "SALIENTE",
+        senderId: input.senderId,
+        origin: input.senderId ? "CRM" : "AUTO",
+        businessNumberId: input.line ?? process.env.WHATSAPP_PHONE_NUMBER_ID,
         phone,
         body,
         templateName,
@@ -176,6 +196,9 @@ async function persistOutcome(input: {
   const created = await prisma.whatsAppMessage.create({
     data: {
       direction: "SALIENTE",
+      senderId: input.senderId,
+      origin: input.senderId ? "CRM" : "AUTO",
+      businessNumberId: input.line ?? process.env.WHATSAPP_PHONE_NUMBER_ID,
       phone,
       waMessageId: result.waMessageId,
       body,
@@ -187,6 +210,10 @@ async function persistOutcome(input: {
     select: { id: true },
   });
 
+  await drainStatus(
+    result.waMessageId,
+    input.line ?? process.env.WHATSAPP_PHONE_NUMBER_ID ?? "",
+  );
   return { ok: true, messageId: created.id, waMessageId: result.waMessageId };
 }
 
@@ -196,6 +223,9 @@ async function persistOutcome(input: {
  * comodidad, no la barrera.
  */
 export async function sendFreeTextMessage(input: {
+  senderId?: string;
+  line?: string;
+  customerId?: string;
   phone: string;
   body: string;
   now?: Date;
@@ -206,10 +236,10 @@ export async function sendFreeTextMessage(input: {
   const body = (input.body ?? "").trim();
   if (!body) return failure("mensaje-vacio");
 
-  const missing = checkWhatsAppCredentials();
+  const missing = checkWhatsAppCredentials(input.line);
   if (missing) return failure(missing.code, missing.detail);
 
-  const inbound = await lastInboundAt(phone);
+  const inbound = await lastInboundAt(phone, input.line, input.customerId);
   if (!isWithinServiceWindow(inbound, input.now ?? new Date())) {
     // No se degrada a plantilla por su cuenta: cuál plantilla es una decisión de
     // negocio, y mandar otra cosa distinta de lo que se escribió sería peor que
@@ -217,12 +247,23 @@ export async function sendFreeTextMessage(input: {
     return failure("fuera-de-ventana");
   }
 
-  const result = await sendWhatsAppText(phone, body);
-  return persistOutcome({ phone, body, templateName: null, result });
+  const result = await sendWhatsAppText(phone, body, input.line);
+  return persistOutcome({
+    customerId: input.customerId,
+    line: input.line,
+    senderId: input.senderId,
+    phone,
+    body,
+    templateName: null,
+    result,
+  });
 }
 
 /** Plantilla aprobada: el único envío permitido fuera de la ventana. */
 export async function sendTemplateMessage(input: {
+  senderId?: string;
+  line?: string;
+  customerId?: string;
   phone: string;
   templateName: string;
 }): Promise<WhatsAppSendResult> {
@@ -237,11 +278,19 @@ export async function sendTemplateMessage(input: {
     );
   }
 
-  const missing = checkWhatsAppCredentials();
+  const missing = checkWhatsAppCredentials(input.line);
   if (missing) return failure(missing.code, missing.detail);
 
-  const result = await sendWhatsAppTemplate(phone, templateName);
-  return persistOutcome({ phone, body: null, templateName, result });
+  const result = await sendWhatsAppTemplate(phone, templateName, input.line);
+  return persistOutcome({
+    customerId: input.customerId,
+    line: input.line,
+    senderId: input.senderId,
+    phone,
+    body: null,
+    templateName,
+    result,
+  });
 }
 
 /**
@@ -257,20 +306,44 @@ export async function ingestInboundMessage(
   const prisma = getPrisma();
   const phone = whatsAppPhone(message.from);
 
+  const lineId =
+    message.businessNumberId ?? process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const line = (await activeLines()).find((l) => l.id === lineId);
   const owner = await resolveOwnerByPhone(phone);
+  if (
+    (lineId && !line) ||
+    (line?.branchId &&
+      ((owner.customerId &&
+        !(await prisma.customer.count({
+          where: { id: owner.customerId, branchId: line.branchId },
+        }))) ||
+        (owner.leadId &&
+          !(await prisma.lead.count({
+            where: { id: owner.leadId, branchId: line.branchId },
+          })))))
+  ) {
+    owner.customerId = null;
+    owner.leadId = null;
+    owner.ambiguous = true;
+  }
 
   let messageId: string;
   let created: boolean;
   try {
     const row = await prisma.whatsAppMessage.create({
       data: {
-        direction: "ENTRANTE",
+        direction: message.mobile ? "SALIENTE" : "ENTRANTE",
+        origin: message.mobile ? "APP" : "CLIENTE",
+        businessNumberId: lineId,
+        mediaId: message.mediaId,
+        mediaType: message.mediaId ? message.type : null,
+        createdAt: message.sentAt ? new Date(message.sentAt) : undefined,
         phone,
         waMessageId: message.waMessageId,
         body: message.body,
         // Un entrante nace ENTREGADO: llegó. Los estados de entrega son de lo
         // que enviamos nosotros, no de lo que recibimos.
-        status: "ENTREGADO",
+        status: message.mobile ? "ENVIADO" : "ENTREGADO",
         leadId: owner.leadId,
         customerId: owner.customerId,
       },
@@ -291,22 +364,36 @@ export async function ingestInboundMessage(
       logMetaInfo("mensaje de WhatsApp reentregado, ya estaba registrado", {
         waMessageId: message.waMessageId,
       });
+      if (message.mobile) await drainStatus(message.waMessageId, lineId ?? "");
       return { messageId: winner.id, created: false, autoReplied: false };
     }
     throw error;
   }
 
   if (owner.ambiguous) {
-    logMetaInfo("mensaje de WhatsApp de un número que comparten varios clientes: no se asocia", {
-      phone,
-    });
+    logMetaInfo(
+      "mensaje de WhatsApp de un número que comparten varios clientes: no se asocia",
+      {
+        phone,
+      },
+    );
   } else if (!owner.leadId && !owner.customerId) {
     // No es un error: alguien puede escribir sin haber dejado nunca un lead. El
     // mensaje se guarda igual y queda sin dueño hasta que exista uno.
     logMetaInfo("mensaje de WhatsApp sin lead ni cliente asociado", { phone });
   }
 
-  const autoReplied = await maybeAutoReply(phone);
+  if (owner.customerId && !message.mobile)
+    await prisma.customer.updateMany({
+      where: { id: owner.customerId, deskClosed: true },
+      data: { deskClosed: false },
+    });
+  if (message.mobile) await drainStatus(message.waMessageId, lineId ?? "");
+  const autoReplied =
+    !!line &&
+    !owner.ambiguous &&
+    !message.mobile &&
+    (await maybeAutoReply(phone, line.id));
   return { messageId, created, autoReplied };
 }
 
@@ -323,15 +410,19 @@ export async function ingestInboundMessage(
  * algo distinto de 200, porque Meta reenviaría el MISMO mensaje entrante y el
  * cliente acabaría con la conversación duplicada por un saludo.
  */
-async function maybeAutoReply(phone: string): Promise<boolean> {
+async function maybeAutoReply(phone: string, line: string): Promise<boolean> {
   try {
     const total = await getPrisma().whatsAppMessage.count({
-      where: { phone: { in: phoneMatchKeys(phone) } },
+      where: {
+        OR: [{ businessNumberId: line }, { businessNumberId: null }],
+        phone: { in: phoneMatchKeys(phone) },
+      },
     });
     if (total !== 1) return false;
 
     const result = await sendFreeTextMessage({
       phone,
+      line,
       body: WHATSAPP_WELCOME_MESSAGE_ES,
     });
 
@@ -354,37 +445,51 @@ async function maybeAutoReply(phone: string): Promise<boolean> {
   }
 }
 
-/**
- * Una devolución de estado.
- *
- * Sin fila que actualizar se registra y se ignora — es lo que pasa con un
- * mensaje enviado antes de que existiera esta bitácora. Crear una fila nueva a
- * partir de un estado inventaría un mensaje del que no se conoce ni el texto ni
- * el destinatario.
- */
-export async function applyStatusUpdate(
-  update: WhatsAppStatusUpdate,
+// Queue the receipt first. The sender and the webhook can commit in either order.
+// Serialize only the receipt reconciliation, never the network request.
+async function drainStatus(
+  waMessageId: string,
+  businessNumberId: string,
 ): Promise<"actualizado" | "sin-cambio" | "desconocido"> {
-  const prisma = getPrisma();
-  const existing = await prisma.whatsAppMessage.findUnique({
-    where: { waMessageId: update.waMessageId },
-    select: { id: true, status: true },
-  });
-
-  if (!existing) {
-    logMetaInfo("estado de WhatsApp sin mensaje que actualizar", {
-      waMessageId: update.waMessageId,
-      estado: update.rawStatus,
+  return getPrisma().$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"wa:" + waMessageId}))`;
+    const message = await tx.whatsAppMessage.findFirst({
+      where: {
+        waMessageId,
+        direction: "SALIENTE",
+        businessNumberId: businessNumberId || null,
+      },
+      select: { id: true, status: true },
     });
-    return "desconocido";
-  }
-
-  const current = existing.status as WhatsAppMessageStatusValue;
-  if (!shouldAdvanceStatus(current, update.status)) return "sin-cambio";
-
-  await prisma.whatsAppMessage.update({
-    where: { id: existing.id },
-    data: { status: update.status },
+    if (!message) return "desconocido";
+    const where = { businessNumberId, waMessageId };
+    const pending = await tx.pendingMessageStatus.findMany({
+      where,
+      orderBy: { receivedAt: "asc" },
+    });
+    let status = message.status;
+    for (const p of pending)
+      if (shouldAdvanceStatus(status, p.status)) status = p.status;
+    // Delete only the statuses observed, never a newer unseen callback.
+    if (pending.length)
+      await tx.pendingMessageStatus.deleteMany({
+        where: { ...where, status: { in: pending.map((p) => p.status) } },
+      });
+    if (status === message.status) return "sin-cambio";
+    await tx.whatsAppMessage.update({
+      where: { id: message.id },
+      data: { status },
+    });
+    return "actualizado";
   });
-  return "actualizado";
+}
+export async function applyStatusUpdate(update: WhatsAppStatusUpdate) {
+  const businessNumberId =
+    update.businessNumberId ?? process.env.WHATSAPP_PHONE_NUMBER_ID ?? "";
+  const { waMessageId, status } = update;
+  await getPrisma().pendingMessageStatus.createMany({
+    data: [{ waMessageId, status, businessNumberId }],
+    skipDuplicates: true,
+  });
+  return drainStatus(waMessageId, businessNumberId);
 }

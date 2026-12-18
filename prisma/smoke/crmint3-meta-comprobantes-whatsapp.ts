@@ -46,6 +46,7 @@ import { listWhatsAppConversations } from "@/server/whatsapp/queries";
 import { ingestInboundMessage, sendFreeTextMessage } from "@/server/whatsapp/service";
 
 process.env.META_PAGE_ACCESS_TOKEN = "smoke-int3-page-token";
+process.env.WHATSAPP_SEND_ENABLED="true";
 process.env.WHATSAPP_ACCESS_TOKEN = "smoke-int3-wa-token";
 process.env.WHATSAPP_PHONE_NUMBER_ID = "5550001111";
 

@@ -1,3 +1,4 @@
+import {redirect} from "next/navigation"
 import { PageHeader } from "@/components/ui/page-header";
 import {
   LegacyOperationalPanelGate,
@@ -33,7 +34,6 @@ import {
 } from "@/server/crm/shared";
 import { listAttributableCampaigns } from "@/server/marketing/queries";
 import { listActivities } from "@/server/expedientes/queries";
-import { listWhatsAppConversations } from "@/server/whatsapp/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +64,7 @@ export default async function LeadsPage({
   // compartir. La búsqueda se AÑADE al alcance del usuario, nunca lo amplía.
   const params = await searchParams;
   const query = (params.q ?? "").trim();
+  if(session.roleEnum==="VENDEDOR"||session.roleEnum==="CALL_CENTER")redirect("/panel/clientes/atencion?q="+encodeURIComponent(query))
   const statusFilter =
     params.estado && isLeadStatusValue(params.estado) ? params.estado : null;
   const page = Number(params.pagina ?? 1);
@@ -76,7 +77,6 @@ export default async function LeadsPage({
   let resolvedPage = 1;
   let pageSize = 0;
   let sellers: SellerOption[] = [];
-  let conversations: Awaited<ReturnType<typeof listWhatsAppConversations>> = {};
   let catalogModels: LeadCatalogOption[] = [];
   let branches: Array<{ code: string; name: string }> = [];
   let campaigns: LeadCampaignOption[] = [];
@@ -99,12 +99,6 @@ export default async function LeadsPage({
     total = paged.total;
     resolvedPage = paged.page;
     pageSize = paged.pageSize;
-    // Los hilos de los leads ya visibles: una consulta acotada por la lista que
-    // el alcance del usuario ya recortó, no una por fila.
-    conversations = await listWhatsAppConversations(
-      dbLeads.map((lead) => lead.phone),
-    );
-
     // Patch CRM-QA1. Mismo criterio para los seguimientos: se piden TODAS las
     // actividades del alcance en una consulta y se agrupan aquí. Abrir una ficha
     // no dispara ninguna consulta nueva.
@@ -168,18 +162,13 @@ export default async function LeadsPage({
     }
   }
 
-  const scopeLabel =
-    (session.roleEnum === "ADMIN" || session.roleEnum === "CALL_CENTER")
-      ? "Vista global"
-      : session.roleEnum === "VENDEDOR"
-        ? "Mis leads"
-        : session.branchName;
+  const scopeLabel = session.roleEnum === "ADMIN" ? "Vista global" : session.branchName;
 
   return (
     <section className="space-y-6">
       <PageHeader
         description="Los leads del portal público y los que registras en mostrador, con su motocicleta de interés y su seguimiento."
-        title={session.roleEnum === "VENDEDOR" ? "Mis leads" : "Leads"}
+        title="Leads"
       />
       {canOperate ? (
         <LeadsDbPanel
@@ -195,7 +184,6 @@ export default async function LeadsPage({
           canChangeStatus={canOperate}
           canCreateExpediente={canOperate}
           catalogModels={catalogModels}
-          conversations={conversations}
           dbConfigured={dbConfigured}
           leads={dbLeads}
           scopeLabel={scopeLabel}

@@ -63,6 +63,7 @@ export async function getCurrentUserSession(): Promise<SessionPayload | null> {
         role: true,
         isActive: true,
         branch: { select: { code: true, name: true } },
+        commercialBranches:{where:{isActive:true},select:{code:true,name:true},orderBy:{code:"asc"}},
       },
     });
 
@@ -71,6 +72,10 @@ export async function getCurrentUserSession(): Promise<SessionPayload | null> {
     // exactamente lo que le pasaría si no tuviera testigo.
     if (!user || !user.isActive) return null;
 
+    if(user.role==="CALL_CENTER"){
+      const choice=store.get("crm_branch")?.value
+      user.branch=user.commercialBranches.find(b=>b.code===choice)??user.commercialBranches[0]??null
+    }
     const refreshed = toDemoSession({
       userId: payload.uid,
       name: user.name,

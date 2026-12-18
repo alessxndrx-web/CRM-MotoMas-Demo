@@ -532,7 +532,11 @@ async function paginationMatrix(ctx: Ctx) {
     `total=${probing.total}`,
   );
 
-  const customers = await listCustomersPage(scope, {});
+  check("La reasignación revoca también la ficha y sus expedientes anteriores",
+   !(await canAccessCustomer(scope,ctx.mine.id))&&!(await getCustomerDetail(scope,ctx.mine.id)))
+  const current=getCrmScopeForUser("LIDER_VENTAS",CODE_A,ctx.liderA.id)
+  const customers = await listCustomersPage(current, {});
+  check("La nueva cartera contiene el cliente reasignado",customers.rows.some(c=>c.id===ctx.mine.id))
   check(
     "clientes tambien pagina con su total",
     customers.total >= 1 && customers.pageSize === 25,
@@ -574,6 +578,7 @@ async function cleanup() {
     await prisma.lead.deleteMany({ where });
     await prisma.customer.deleteMany({ where });
     await prisma.motorcycleUnit.deleteMany({ where });
+    await prisma.userAuditLog.deleteMany({where:{actor:where}});
     await prisma.user.deleteMany({ where });
     await prisma.branch.delete({ where: { id: branch.id } });
   }

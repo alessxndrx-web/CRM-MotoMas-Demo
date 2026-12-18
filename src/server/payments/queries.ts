@@ -47,6 +47,7 @@ export async function listPaymentRequests(
     // Un vendedor ve los cobros de los clientes de su cartera y los que él
     // mismo pidió. Nunca los de la sucursal entera.
     where = {
+      branch:{code:scope.branchCode??""},
       OR: [
         { createdById: scope.userId },
         { customer: { assignedSellerId: scope.userId } },

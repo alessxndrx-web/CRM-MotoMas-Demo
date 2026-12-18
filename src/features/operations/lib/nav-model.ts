@@ -95,7 +95,7 @@ export const navGroups: OperationsNavGroup[] = [
         href: "/panel/leads",
         label: "Mis leads",
         icon: UserPlus,
-        roles: ["Vendedor Call Center", "Vendedor", "Líder de Ventas", "Gerente", "Administrador"],
+        roles: ["Líder de Ventas", "Gerente", "Administrador"],
       },
       {
         href: "/panel/clientes",
@@ -107,7 +107,14 @@ export const navGroups: OperationsNavGroup[] = [
         href: "/panel/expedientes",
         label: "Expedientes",
         icon: FolderOpen,
-        roles: ["Vendedor Call Center", "Vendedor", "Líder de Ventas", "Gerente", "Administrador"],
+        roles: ["Líder de Ventas", "Gerente", "Administrador"],
+      },
+      {
+        href: "/panel/clientes/atencion", label:"Comunicaciones", icon:ListChecks,
+        roles:["Vendedor Call Center","Vendedor","Gerente","Administrador","Líder de Ventas"],
+      },
+      {
+        href:"/panel/clientes/equipo",label:"Equipo y traslados",icon:UserRoundCog,roles:["Administrador"],
       },
       {
         href: "/panel/actividades",

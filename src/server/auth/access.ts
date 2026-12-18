@@ -67,7 +67,7 @@ export function canRegisterMotorcycleEgress(role: UserRoleEnum): boolean {
 }
 
 export function isGlobalScopeRole(role: UserRoleEnum): boolean {
-  return role === "ADMIN" || role === "CONTADOR" || role === "CALL_CENTER";
+  return role === "ADMIN" || role === "CONTADOR";
 }
 
 /** Unit availability has no costs; reading it does not authorize movements. */
@@ -126,7 +126,7 @@ export function canAssignLeads(role: UserRoleEnum): boolean {
  * supervision, no venta.
  */
 export function canAssignCustomers(role: UserRoleEnum): boolean {
-  return canAssignLeads(role);
+  return role==="CALL_CENTER" || canAssignLeads(role);
 }
 
 /**
@@ -147,7 +147,8 @@ export function getCrmScopeForUser(
   branchCode: string | null,
   userId: string,
 ): CrmScope {
-  if (role === "ADMIN" || role === "CALL_CENTER") return { level: "global" };
+  if (role === "ADMIN") return { level: "global" };
+  if(role==="CALL_CENTER")return {level:"branch",branchCode:branchCode??""};
   // Patch CRM—QA1. El Lider de ventas supervisa a su equipo, y no se puede
   // supervisar lo que no se ve: su alcance es la sucursal, igual que el del
   // Gerente. Sin branchCode cae a personal, que es fallar cerrado.
@@ -199,9 +200,9 @@ export function canManageTransfers(role: UserRoleEnum): boolean {
   return role === "ADMIN" || role === "GERENTE" || isSalesFloorRole(role);
 }
 
-/** Approving, dispatching, receiving or cancelling a transfer (Manager+Admin). */
+/** Approving, dispatching, receiving or cancelling a transfer (origin/destination validated in actions). */
 export function canApproveTransfers(role: UserRoleEnum): boolean {
-  return role === "ADMIN" || role === "GERENTE";
+  return role === "ADMIN" || role === "GERENTE" || role === "LIDER_VENTAS";
 }
 
 /**

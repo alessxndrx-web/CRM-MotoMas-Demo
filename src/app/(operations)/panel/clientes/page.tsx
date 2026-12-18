@@ -43,7 +43,7 @@ export default async function CustomersPage({
   let total = 0;
   let resolvedPage = 1;
   let pageSize = 0;
-  let conversations: Awaited<ReturnType<typeof listWhatsAppConversations>> = {};
+  const conversations: Awaited<ReturnType<typeof listWhatsAppConversations>> = {};
   let sellers: CustomerSellerOption[] = [];
   if (dbConfigured && canOperate) {
     const scope = getCrmScopeForUser(
@@ -56,9 +56,7 @@ export default async function CustomersPage({
     total = paged.total;
     resolvedPage = paged.page;
     pageSize = paged.pageSize;
-    conversations = await listWhatsAppConversations(
-      customers.map((customer) => customer.phone),
-    );
+    // Mensajes disponibles en ficha, con autorización por cliente.
 
     // El desplegable de cartera sólo se puebla para quien puede repartirla. Es
     // cortesía visual: `assignCustomerAction` vuelve a comprobar el permiso.
@@ -68,7 +66,7 @@ export default async function CustomersPage({
       );
       sellers = sellerUsers
         .filter(
-          (user) => user.role === "VENDEDOR" || user.role === "LIDER_VENTAS" || user.role === "CALL_CENTER",
+          (user) => user.role === "VENDEDOR" || user.role === "LIDER_VENTAS",
         )
         .map((user) => ({
           id: user.id,
@@ -90,7 +88,7 @@ export default async function CustomersPage({
       : null;
 
   const scopeLabel =
-    (session.roleEnum === "ADMIN" || session.roleEnum === "CALL_CENTER")
+    session.roleEnum === "ADMIN"
       ? "Vista global"
       : session.roleEnum === "VENDEDOR"
         ? "Mis clientes"

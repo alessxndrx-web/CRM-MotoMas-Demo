@@ -41,7 +41,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (session.roleEnum === "CALL_CENTER" && request.nextUrl.pathname !== "/panel" && !isCallCenterRoute(request.nextUrl.pathname)) {
-    const url=request.nextUrl.clone();url.pathname="/panel/leads";url.search="";
+    const url=request.nextUrl.clone();url.pathname="/panel/clientes/atencion";url.search="";
     return NextResponse.redirect(url);
   }
   return NextResponse.next();

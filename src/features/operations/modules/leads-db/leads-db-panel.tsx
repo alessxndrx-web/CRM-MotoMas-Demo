@@ -21,7 +21,6 @@ import {
   LeadDetailDrawer,
   type LeadCatalogOption,
 } from "@/features/operations/modules/leads-db/lead-detail-drawer";
-import { WhatsAppConversationDrawer } from "@/features/operations/modules/whatsapp/whatsapp-conversation-drawer";
 import {
   assignLeadAction,
   updateLeadStatusAction,
@@ -36,7 +35,6 @@ import {
   type LeadDTO,
   type LeadStatusValue,
 } from "@/server/crm/shared";
-import type { WhatsAppConversationDTO } from "@/server/whatsapp/shared";
 
 /**
  * Database-backed leads section for `/panel/leads`.
@@ -74,7 +72,6 @@ export function LeadsDbPanel({
   page,
   pageSize,
   total,
-  conversations,
   dbConfigured,
   leads,
   scopeLabel,
@@ -98,8 +95,6 @@ export function LeadsDbPanel({
   page: number;
   pageSize: number;
   total: number;
-  /** Hilos de WhatsApp por teléfono, ya cargados por el servidor. */
-  conversations: Record<string, WhatsAppConversationDTO>;
   dbConfigured: boolean;
   leads: LeadDTO[];
   scopeLabel: string;
@@ -109,7 +104,6 @@ export function LeadsDbPanel({
   const [pending, startTransition] = useTransition();
   const [pendingLeadId, setPendingLeadId] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [chatLead, setChatLead] = useState<LeadDTO | null>(null);
   const [detailLeadId, setDetailLeadId] = useState<string | null>(null);
 
   // La ficha se resuelve por id y no se guarda la fila: tras `router.refresh()`
@@ -318,14 +312,7 @@ export function LeadsDbPanel({
                     )}
                   </div>
                   <div className="flex items-center justify-end gap-2">
-                    <Button
-                      onClick={() => setChatLead(lead)}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      <MessageCircle aria-hidden className="h-4 w-4" />
-                      {(conversations[lead.phone]?.messages.length ?? 0) || ""}
-                    </Button>
+                    {lead.customerId&&<Button aria-label="Conversación del cliente" onClick={()=>router.push("/panel/clientes/"+lead.customerId+"#chat")} size="sm" variant="secondary"><MessageCircle aria-hidden className="h-4 w-4"/></Button>}
                     <Button
                       onClick={() => setDetailLeadId(lead.id)}
                       size="sm"
@@ -360,14 +347,6 @@ export function LeadsDbPanel({
           {error}
         </div>
       ) : null}
-
-      <WhatsAppConversationDrawer
-        contactName={chatLead?.name ?? ""}
-        conversation={chatLead ? conversations[chatLead.phone] ?? null : null}
-        onClose={() => setChatLead(null)}
-        open={chatLead !== null}
-        phone={chatLead?.phone ?? ""}
-      />
 
       {detailLead ? (
         <LeadDetailDrawer

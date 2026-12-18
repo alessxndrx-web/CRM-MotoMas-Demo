@@ -1,5 +1,6 @@
 "use server";
 
+import { commercialUnitFree } from "@/server/operations/unit-lock";
 import { revalidatePath } from "next/cache";
 
 import {
@@ -207,7 +208,8 @@ export async function registerEgress(
       };
     }
 
-    await prisma.$transaction(async (tx) => {
+    const moved = await prisma.$transaction(async (tx) => {
+      if (!(await commercialUnitFree(tx, unit))) return false;
       await tx.motorcycleUnit.update({
         where: { id: unit.id },
         data: {
@@ -226,7 +228,9 @@ export async function registerEgress(
           date: exitDate,
         },
       });
+      return true;
     });
+    if (!moved) return {ok:false,error:"La unidad cambió o está comprometida en un traslado."};
 
     revalidatePath("/panel/inventario/movimientos");
     return { ok: true };

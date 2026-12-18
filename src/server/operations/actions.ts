@@ -1,5 +1,11 @@
 "use server";
 
+import {
+  commercialUnitFree,
+  lockUnit,
+  liveTransfer,
+  transferable,
+} from "@/server/operations/unit-lock";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -25,7 +31,10 @@ import {
   isReservationPaymentMethod,
   isSaleTypeValue,
 } from "@/server/operations/shared";
-import { parseAmountInput, isSupportedCurrency } from "@/server/payments/shared";
+import {
+  parseAmountInput,
+  isSupportedCurrency,
+} from "@/server/payments/shared";
 import {
   readStoredFileAsDataUri,
   storeUploadedFile,
@@ -50,9 +59,7 @@ const DB_REQUIRED =
 const NO_SESSION = "Sesión no válida.";
 const NO_PERMISSION = "No tienes permiso para esta operación.";
 
-export type OperationActionResult =
-  | { ok: true }
-  | { ok: false; error: string };
+export type OperationActionResult = { ok: true } | { ok: false; error: string };
 
 function sessionBranchCode(branchId: string): string | null {
   return branchId === GLOBAL_BRANCH_ID ? null : branchId;
@@ -60,7 +67,11 @@ function sessionBranchCode(branchId: string): string | null {
 
 function generateCode(prefix: string): string {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+  const suffix = crypto
+    .randomUUID()
+    .replace(/-/g, "")
+    .slice(0, 8)
+    .toUpperCase();
   return `${prefix}-${date}-${suffix}`;
 }
 
@@ -196,7 +207,9 @@ export async function createReservation(input: {
     if (!customer) return { ok: false, error: "El cliente no existe." };
 
     if (fileId) {
-      const file = await prisma.customerFile.findUnique({ where: { id: fileId } });
+      const file = await prisma.customerFile.findUnique({
+        where: { id: fileId },
+      });
       if (!file || file.customerId !== input.customerId) {
         return { ok: false, error: "El expediente no corresponde al cliente." };
       }
@@ -238,20 +251,27 @@ export async function createReservation(input: {
     //
     // No hay movimiento de inventario todavía: nada se ha movido. El movimiento
     // RESERVA se escribe cuando el pago se acredita.
-    const created = await prisma.reservation.create({
-      data: {
-        reservationNumber,
-        customerId: input.customerId,
-        customerFileId: fileId,
-        motorcycleUnitId: unit.id,
-        branchId: unit.branchId,
-        sellerId: session.uid,
-        status: "PENDIENTE_PAGO",
-        activeUnitLock: unit.id,
-        notes: input.notes?.trim() || null,
-      },
+    const created = await prisma.$transaction(async (tx) => {
+      if (!(await commercialUnitFree(tx, unit))) return null;
+      return tx.reservation.create({
+        data: {
+          reservationNumber,
+          customerId: input.customerId,
+          customerFileId: fileId,
+          motorcycleUnitId: unit.id,
+          branchId: unit.branchId,
+          sellerId: session.uid,
+          status: "PENDIENTE_PAGO",
+          activeUnitLock: unit.id,
+          notes: input.notes?.trim() || null,
+        },
+      });
     });
-
+    if (!created)
+      return {
+        ok: false,
+        error: "La moto cambió de estado o tiene un traslado autorizado.",
+      };
     revalidatePath("/panel/reservas");
     return {
       ok: true,
@@ -424,13 +444,15 @@ export async function uploadReservationPaymentProof(input: {
     if (reservation.status !== "PENDIENTE_PAGO") {
       return {
         ok: false,
-        error: "Solo puedes adjuntar el comprobante de una reserva pendiente de pago.",
+        error:
+          "Solo puedes adjuntar el comprobante de una reserva pendiente de pago.",
       };
     }
     if (reservation.paymentProofs.length) {
       return {
         ok: false,
-        error: "Esta reserva ya tiene un comprobante pendiente de revisión. Revísalo antes de subir otro.",
+        error:
+          "Esta reserva ya tiene un comprobante pendiente de revisión. Revísalo antes de subir otro.",
       };
     }
     if (reservation.motorcycleUnit.status !== "AVAILABLE") {
@@ -549,7 +571,8 @@ export async function readReservationPaymentProof(input: {
     }
 
     const dataUri = await readStoredFileAsDataUri(proof.storedFileId);
-    if (!dataUri) return { ok: false, error: "No se pudo leer el comprobante." };
+    if (!dataUri)
+      return { ok: false, error: "No se pudo leer el comprobante." };
     return {
       ok: true,
       dataUri,
@@ -597,7 +620,8 @@ export async function reviewReservationPaymentProof(input: {
   if (!input.aprobar && (!reviewNotes || reviewNotes.length < 5)) {
     return {
       ok: false,
-      error: "Indica el motivo del rechazo: el cliente lo verá para saber qué volver a enviar.",
+      error:
+        "Indica el motivo del rechazo: el cliente lo verá para saber qué volver a enviar.",
     };
   }
 
@@ -619,13 +643,24 @@ export async function reviewReservationPaymentProof(input: {
     });
     const proof = reservation?.paymentProofs[0];
     if (!reservation || !proof) {
-      return { ok: false, error: "Esta reserva no tiene un comprobante pendiente de revisión." };
+      return {
+        ok: false,
+        error: "Esta reserva no tiene un comprobante pendiente de revisión.",
+      };
     }
-    if (!canAccessBranch(session.roleEnum, actorBranch, reservation.branch.code)) {
+    if (
+      !canAccessBranch(session.roleEnum, actorBranch, reservation.branch.code)
+    ) {
       return { ok: false, error: "Esta reserva no está dentro de tu alcance." };
     }
-    if (reservation.status !== "PENDIENTE_PAGO" && reservation.status !== "ACTIVA") {
-      return { ok: false, error: "La reserva ya no está en curso; su comprobante no se revisa." };
+    if (
+      reservation.status !== "PENDIENTE_PAGO" &&
+      reservation.status !== "ACTIVA"
+    ) {
+      return {
+        ok: false,
+        error: "La reserva ya no está en curso; su comprobante no se revisa.",
+      };
     }
     if (!input.aprobar && reservation.sale) {
       return {
@@ -634,7 +669,8 @@ export async function reviewReservationPaymentProof(input: {
       };
     }
 
-    const activatesNow = input.aprobar && reservation.status === "PENDIENTE_PAGO";
+    const activatesNow =
+      input.aprobar && reservation.status === "PENDIENTE_PAGO";
     const releasesUnit = !input.aprobar && reservation.status === "ACTIVA";
 
     await prisma.$transaction(async (tx) => {
@@ -680,7 +716,9 @@ export async function reviewReservationPaymentProof(input: {
       // cliente, el aviso de abajo es el suyo. El vendedor de la reserva se
       // entera también cuando el comprobante vino del portal: es su cliente.
       await notifyUsers(tx, {
-        userIds: proof.uploadedById ? [proof.uploadedById] : [reservation.sellerId],
+        userIds: proof.uploadedById
+          ? [proof.uploadedById]
+          : [reservation.sellerId],
         exceptUserId: session.uid,
         kind: "COMPROBANTE_REVISADO",
         title: input.aprobar
@@ -699,8 +737,8 @@ export async function reviewReservationPaymentProof(input: {
           ? "Verificamos tu comprobante"
           : "No pudimos validar tu comprobante",
         body: input.aprobar
-          ? reviewNotes ??
-            `El comprobante de la reserva ${reservation.reservationNumber} quedó verificado.`
+          ? (reviewNotes ??
+            `El comprobante de la reserva ${reservation.reservationNumber} quedó verificado.`)
           : `${reviewNotes} Puedes enviar un comprobante nuevo desde «Mi reserva».`,
       });
     });
@@ -736,17 +774,26 @@ export async function cancelReservation(input: {
     const prisma = getPrisma();
     const reservation = await prisma.reservation.findUnique({
       where: { id: input.reservationId },
-      include: { branch: true, motorcycleUnit: true, sale: { select: { id: true } } },
+      include: {
+        branch: true,
+        motorcycleUnit: true,
+        sale: { select: { id: true } },
+      },
     });
     if (!reservation) return { ok: false, error: "La reserva no existe." };
 
-    if (!scopeAllows(session.roleEnum, actorBranch, session.uid, {
-      branchCode: reservation.branch.code,
-      sellerId: reservation.sellerId,
-    })) {
+    if (
+      !scopeAllows(session.roleEnum, actorBranch, session.uid, {
+        branchCode: reservation.branch.code,
+        sellerId: reservation.sellerId,
+      })
+    ) {
       return { ok: false, error: "Esta reserva no está dentro de tu alcance." };
     }
-    if (reservation.status !== "ACTIVA" && reservation.status !== "PENDIENTE_PAGO") {
+    if (
+      reservation.status !== "ACTIVA" &&
+      reservation.status !== "PENDIENTE_PAGO"
+    ) {
       return { ok: false, error: "Esta reserva ya no está en curso." };
     }
     if (reservation.sale) {
@@ -804,10 +851,12 @@ export async function completeReservation(input: {
       include: { branch: true },
     });
     if (!reservation) return { ok: false, error: "La reserva no existe." };
-    if (!scopeAllows(session.roleEnum, actorBranch, session.uid, {
-      branchCode: reservation.branch.code,
-      sellerId: reservation.sellerId,
-    })) {
+    if (
+      !scopeAllows(session.roleEnum, actorBranch, session.uid, {
+        branchCode: reservation.branch.code,
+        sellerId: reservation.sellerId,
+      })
+    ) {
       return { ok: false, error: "Esta reserva no está dentro de tu alcance." };
     }
     if (reservation.status !== "ACTIVA") {
@@ -862,7 +911,8 @@ export async function createSale(input: {
     };
   }
   if (!input.customerId) return { ok: false, error: "Selecciona un cliente." };
-  if (!input.motorcycleUnitId) return { ok: false, error: "Selecciona una unidad." };
+  if (!input.motorcycleUnitId)
+    return { ok: false, error: "Selecciona una unidad." };
   if (!isSaleTypeValue(input.type)) {
     return { ok: false, error: "Tipo de venta no válido." };
   }
@@ -903,7 +953,9 @@ export async function createSale(input: {
     if (!customer) return { ok: false, error: "El cliente no existe." };
 
     if (fileId) {
-      const file = await prisma.customerFile.findUnique({ where: { id: fileId } });
+      const file = await prisma.customerFile.findUnique({
+        where: { id: fileId },
+      });
       if (!file || file.customerId !== input.customerId) {
         return { ok: false, error: "El expediente no corresponde al cliente." };
       }
@@ -976,6 +1028,7 @@ export async function createSale(input: {
     const saleNumber = generateCode("VEN");
 
     const created = await prisma.$transaction(async (tx) => {
+      if (!(await commercialUnitFree(tx, unit))) return null;
       const sale = await tx.sale.create({
         data: {
           saleNumber,
@@ -1016,6 +1069,11 @@ export async function createSale(input: {
       }
       return sale;
     });
+    if (!created)
+      return {
+        ok: false,
+        error: "La moto cambió de estado o tiene un traslado autorizado.",
+      };
 
     revalidatePath("/panel/ventas");
     revalidatePath("/panel/reservas");
@@ -1045,10 +1103,12 @@ export async function markSaleDelivered(input: {
       include: { branch: true },
     });
     if (!sale) return { ok: false, error: "La venta no existe." };
-    if (!scopeAllows(session.roleEnum, actorBranch, session.uid, {
-      branchCode: sale.branch.code,
-      sellerId: sale.sellerId,
-    })) {
+    if (
+      !scopeAllows(session.roleEnum, actorBranch, session.uid, {
+        branchCode: sale.branch.code,
+        sellerId: sale.sellerId,
+      })
+    ) {
       return { ok: false, error: "Esta venta no está dentro de tu alcance." };
     }
     if (sale.status !== "COMPLETADA") {
@@ -1092,304 +1152,246 @@ export type CreateTransferResult =
 export async function createTransfer(input: {
   motorcycleUnitId: string;
   destinationBranchCode: string;
+  originBranchCode?: string;
   reason: string;
 }): Promise<CreateTransferResult> {
   if (!isDatabaseConfigured()) return { ok: false, error: DB_REQUIRED };
-
-  const session = await getCurrentUserSession();
-  if (!session) return { ok: false, error: NO_SESSION };
-  if (!canManageTransfers(session.roleEnum)) {
+  const s = await getCurrentUserSession();
+  if (!s || !canManageTransfers(s.roleEnum))
     return { ok: false, error: NO_PERMISSION };
-  }
   const reason = input.reason?.trim();
-  if (!input.motorcycleUnitId) return { ok: false, error: "Selecciona una unidad." };
-  if (!reason) return { ok: false, error: "Indica el motivo del traslado." };
-  const destinationCode = input.destinationBranchCode?.trim();
-  if (!destinationCode) return { ok: false, error: "Selecciona la sucursal destino." };
-
-  const actorBranch = sessionBranchCode(session.branchId);
-
+  if (
+    !input.motorcycleUnitId ||
+    !input.destinationBranchCode ||
+    !reason ||
+    reason.length > 500
+  )
+    return {
+      ok: false,
+      error:
+        "Seleccioná la moto, el destino y un motivo de hasta 500 caracteres.",
+    };
   try {
-    const prisma = getPrisma();
-
-    const unit = await prisma.motorcycleUnit.findUnique({
-      where: { id: input.motorcycleUnitId },
-      include: { branch: true },
-    });
-    if (!unit) return { ok: false, error: "La unidad no existe." };
-
-    const destination = await prisma.branch.findUnique({
-      where: { code: destinationCode },
-    });
-    if (!destination) return { ok: false, error: "La sucursal destino no existe." };
-
-    if (destination.id === unit.branchId) {
-      return {
-        ok: false,
-        error: "El origen y el destino no pueden ser la misma sucursal.",
-      };
-    }
-    if (unit.status !== "AVAILABLE") {
-      return {
-        ok: false,
-        error: "Solo puedes trasladar una unidad disponible.",
-      };
-    }
-
-    // The actor must be involved with the origin or the destination branch.
-    const involved =
-      canAccessBranch(session.roleEnum, actorBranch, unit.branch.code) ||
-      canAccessBranch(session.roleEnum, actorBranch, destination.code);
-    if (!involved) {
-      return {
-        ok: false,
-        error: "El traslado debe involucrar tu sucursal.",
-      };
-    }
-
-    const transferNumber = generateCode("TRA");
-    const created = await prisma.transferOrder.create({
-      data: {
-        transferNumber,
-        motorcycleUnitId: unit.id,
-        originBranchId: unit.branchId,
-        destinationBranchId: destination.id,
-        status: "PENDIENTE",
-        reason,
-        requestedById: session.uid,
+    return await getPrisma().$transaction(
+      async (tx): Promise<CreateTransferResult> => {
+        await lockUnit(tx, input.motorcycleUnitId);
+        const unit = await tx.motorcycleUnit.findFirst({
+          where: {
+            id: input.motorcycleUnitId,
+            ...transferable,
+            transferOrders: { none: liveTransfer },
+          },
+          include: { branch: true },
+        });
+        const dest = await tx.branch.findFirst({
+          where: { code: input.destinationBranchCode, isActive: true },
+        });
+        if (
+          !unit ||
+          !dest ||
+          dest.id === unit.branchId ||
+          (input.originBranchCode &&
+            input.originBranchCode !== unit.branch.code)
+        )
+          return {
+            ok: false,
+            error:
+              "Revisá las sucursales y la disponibilidad. La moto puede tener una reserva u otro traslado.",
+          };
+        if (
+          s.roleEnum !== "ADMIN" &&
+          s.branchId !== unit.branch.code &&
+          (s.branchId !== dest.code || !canApproveTransfers(s.roleEnum))
+        )
+          return { ok: false, error: NO_PERMISSION };
+        const transferNumber = generateCode("TRA");
+        const order = await tx.transferOrder.create({
+          data: {
+            transferNumber,
+            motorcycleUnitId: unit.id,
+            originBranchId: unit.branchId,
+            destinationBranchId: dest.id,
+            reason,
+            requestedById: s.uid,
+          },
+        });
+        return { ok: true, transferNumber, transferId: order.id };
       },
-    });
-
-    return { ok: true, transferId: created.id, transferNumber };
-  } catch {
-    return { ok: false, error: "No se pudo crear el traslado." };
-  }
-}
-
-type TransferForTransition = Prisma.TransferOrderGetPayload<{
-  include: { originBranch: true; destinationBranch: true; motorcycleUnit: true };
-}>;
-
-type LoadTransferResult =
-  | { ok: true; transfer: TransferForTransition }
-  | { ok: false; error: string };
-
-/** Shared load + involved-branch check for transfer state transitions. */
-async function loadTransferForTransition(
-  session: { roleEnum: Parameters<typeof canApproveTransfers>[0]; branchId: string },
-  transferId: string,
-): Promise<LoadTransferResult> {
-  const prisma = getPrisma();
-  const transfer = await prisma.transferOrder.findUnique({
-    where: { id: transferId },
-    include: { originBranch: true, destinationBranch: true, motorcycleUnit: true },
-  });
-  if (!transfer) return { ok: false, error: "El traslado no existe." };
-
-  const actorBranch = sessionBranchCode(session.branchId);
-  const involved =
-    canAccessBranch(session.roleEnum, actorBranch, transfer.originBranch.code) ||
-    canAccessBranch(
-      session.roleEnum,
-      actorBranch,
-      transfer.destinationBranch.code,
     );
-  if (!involved) {
-    return { ok: false, error: "El traslado no involucra tu sucursal." };
-  }
-  return { ok: true, transfer };
-}
-
-export async function approveTransfer(input: {
-  transferId: string;
-}): Promise<OperationActionResult> {
-  if (!isDatabaseConfigured()) return { ok: false, error: DB_REQUIRED };
-  const session = await getCurrentUserSession();
-  if (!session) return { ok: false, error: NO_SESSION };
-  if (!canApproveTransfers(session.roleEnum)) {
-    return { ok: false, error: NO_PERMISSION };
-  }
-
-  try {
-    const loaded = await loadTransferForTransition(session, input.transferId);
-    if (!loaded.ok) return { ok: false, error: loaded.error };
-    if (loaded.transfer.status !== "PENDIENTE") {
-      return { ok: false, error: "Solo puedes aprobar un traslado pendiente." };
-    }
-
-    const prisma = getPrisma();
-    await prisma.transferOrder.update({
-      where: { id: loaded.transfer.id },
-      data: {
-        status: "APROBADO",
-        approvedById: session.uid,
-        approvedAt: new Date(),
-      },
-    });
-    return { ok: true };
   } catch {
-    return { ok: false, error: "No se pudo aprobar el traslado." };
+    return {
+      ok: false,
+      error: "No se pudo registrar la solicitud. Actualizá la bandeja.",
+    };
   }
 }
 
-export async function dispatchTransfer(input: {
-  transferId: string;
-}): Promise<OperationActionResult> {
+type TransferInput = { transferId: string; notes?: string };
+async function changeTransfer(
+  input: TransferInput,
+  action: "approve" | "dispatch" | "receive" | "cancel",
+): Promise<OperationActionResult> {
   if (!isDatabaseConfigured()) return { ok: false, error: DB_REQUIRED };
-  const session = await getCurrentUserSession();
-  if (!session) return { ok: false, error: NO_SESSION };
-  if (!canApproveTransfers(session.roleEnum)) {
+  const s = await getCurrentUserSession();
+  if (!s || !canApproveTransfers(s.roleEnum) || !input.transferId)
     return { ok: false, error: NO_PERMISSION };
-  }
-
+  const stale = {
+    ok: false as const,
+    error:
+      "La orden o la moto cambió. Actualizá la bandeja y revisá el estado.",
+  };
   try {
-    const loaded = await loadTransferForTransition(session, input.transferId);
-    if (!loaded.ok) return { ok: false, error: loaded.error };
-    const transfer = loaded.transfer;
-    if (transfer.status !== "APROBADO") {
-      return { ok: false, error: "Solo puedes despachar un traslado aprobado." };
-    }
-    if (transfer.motorcycleUnit.status !== "AVAILABLE") {
-      return {
-        ok: false,
-        error: "La unidad ya no está disponible para despacharse.",
-      };
-    }
-
-    const prisma = getPrisma();
-    await prisma.$transaction(async (tx) => {
-      await tx.transferOrder.update({
-        where: { id: transfer.id },
-        data: {
-          status: "EN_TRANSITO",
-          dispatchedById: session.uid,
-          dispatchedAt: new Date(),
-        },
-      });
-      await tx.motorcycleUnit.update({
-        where: { id: transfer.motorcycleUnitId },
-        data: { status: "IN_TRANSFER" },
-      });
-      await addMovement(tx, {
-        unitId: transfer.motorcycleUnitId,
-        branchId: transfer.originBranchId,
-        type: "TRASLADO_SALIDA",
-        reason: `Traslado ${transfer.transferNumber} (salida)`,
-        notes: null,
-        userId: session.uid,
-      });
-    });
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "No se pudo despachar el traslado." };
-  }
-}
-
-export async function receiveTransfer(input: {
-  transferId: string;
-}): Promise<OperationActionResult> {
-  if (!isDatabaseConfigured()) return { ok: false, error: DB_REQUIRED };
-  const session = await getCurrentUserSession();
-  if (!session) return { ok: false, error: NO_SESSION };
-  if (!canApproveTransfers(session.roleEnum)) {
-    return { ok: false, error: NO_PERMISSION };
-  }
-
-  try {
-    const loaded = await loadTransferForTransition(session, input.transferId);
-    if (!loaded.ok) return { ok: false, error: loaded.error };
-    const transfer = loaded.transfer;
-    if (transfer.status !== "EN_TRANSITO") {
-      return {
-        ok: false,
-        error: "Solo puedes recibir un traslado en tránsito.",
-      };
-    }
-
-    const prisma = getPrisma();
-    await prisma.$transaction(async (tx) => {
-      await tx.transferOrder.update({
-        where: { id: transfer.id },
-        data: {
-          status: "RECIBIDO",
-          receivedById: session.uid,
-          receivedAt: new Date(),
-        },
-      });
-      await tx.motorcycleUnit.update({
-        where: { id: transfer.motorcycleUnitId },
-        data: { branchId: transfer.destinationBranchId, status: "AVAILABLE" },
-      });
-      await addMovement(tx, {
-        unitId: transfer.motorcycleUnitId,
-        branchId: transfer.destinationBranchId,
-        type: "TRASLADO_ENTRADA",
-        reason: `Traslado ${transfer.transferNumber} (entrada)`,
-        notes: null,
-        userId: session.uid,
-      });
-    });
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "No se pudo recibir el traslado." };
-  }
-}
-
-export async function cancelTransfer(input: {
-  transferId: string;
-  notes?: string | null;
-}): Promise<OperationActionResult> {
-  if (!isDatabaseConfigured()) return { ok: false, error: DB_REQUIRED };
-  const session = await getCurrentUserSession();
-  if (!session) return { ok: false, error: NO_SESSION };
-  if (!canApproveTransfers(session.roleEnum)) {
-    return { ok: false, error: NO_PERMISSION };
-  }
-
-  try {
-    const loaded = await loadTransferForTransition(session, input.transferId);
-    if (!loaded.ok) return { ok: false, error: loaded.error };
-    const transfer = loaded.transfer;
-    if (transfer.status === "RECIBIDO" || transfer.status === "CANCELADO") {
-      return {
-        ok: false,
-        error: "No puedes cancelar un traslado recibido o ya cancelado.",
-      };
-    }
-
-    const prisma = getPrisma();
-    await prisma.$transaction(async (tx) => {
-      await tx.transferOrder.update({
-        where: { id: transfer.id },
-        data: {
-          status: "CANCELADO",
-          cancelledById: session.uid,
-          cancelledAt: new Date(),
-          notes: input.notes?.trim() || transfer.notes,
-        },
-      });
-      // If the unit was already in transit, return it to its origin branch.
-      if (transfer.motorcycleUnit.status === "IN_TRANSFER") {
-        await tx.motorcycleUnit.update({
-          where: { id: transfer.motorcycleUnitId },
-          data: { branchId: transfer.originBranchId, status: "AVAILABLE" },
+    return await getPrisma().$transaction(
+      async (tx): Promise<OperationActionResult> => {
+        const ref = await tx.transferOrder.findUnique({
+          where: { id: input.transferId },
+          select: { motorcycleUnitId: true },
         });
+        if (!ref) return stale;
+        const id = ref.motorcycleUnitId;
+        await lockUnit(tx, id);
+        const t = await tx.transferOrder.findUnique({
+          where: { id: input.transferId },
+          include: {
+            originBranch: true,
+            destinationBranch: true,
+            motorcycleUnit: true,
+          },
+        });
+        if (
+          !t ||
+          t.motorcycleUnitId !== id ||
+          t.originBranchId === t.destinationBranchId
+        )
+          return stale;
+        const origin =
+          s.roleEnum === "ADMIN" || s.branchId === t.originBranch.code;
+        const dest =
+          s.roleEnum === "ADMIN" || s.branchId === t.destinationBranch.code;
+        if (
+          !(action === "receive"
+            ? dest
+            : action === "cancel"
+              ? origin || dest
+              : origin)
+        )
+          return { ok: false, error: NO_PERMISSION };
+        const where = { id: t.id, status: t.status };
+        const now = new Date();
+        if (action === "cancel") {
+          if (t.status !== "PENDIENTE" && t.status !== "APROBADO") return stale;
+          const notes = input.notes?.trim();
+          if (!notes || notes.length > 500)
+            return {
+              ok: false,
+              error: "Indicá por qué se rechaza o cancela la orden.",
+            };
+          await tx.transferOrder.update({
+            where,
+            data: {
+              status: "CANCELADO",
+              cancelledById: s.uid,
+              cancelledAt: now,
+              notes,
+            },
+          });
+          return { ok: true };
+        }
+        if (
+          !t.originBranch.isActive ||
+          !t.destinationBranch.isActive ||
+          t.motorcycleUnit.branchId !== t.originBranchId ||
+          t.motorcycleUnit.exitDate
+        )
+          return stale;
+        if (action === "receive") {
+          if (
+            t.status !== "EN_TRANSITO" ||
+            t.motorcycleUnit.status !== "IN_TRANSFER"
+          )
+            return stale;
+          await tx.transferOrder.update({
+            where,
+            data: { status: "RECIBIDO", receivedById: s.uid, receivedAt: now },
+          });
+          await tx.motorcycleUnit.update({
+            where: { id },
+            data: { status: "AVAILABLE", branchId: t.destinationBranchId },
+          });
+        } else {
+          if (t.status !== (action === "approve" ? "PENDIENTE" : "APROBADO"))
+            return stale;
+          const free = await tx.motorcycleUnit.findFirst({
+            where: {
+              id,
+              ...transferable,
+              transferOrders: {
+                none: {
+                  id: { not: t.id },
+                  status: { in: ["APROBADO", "EN_TRANSITO"] },
+                },
+              },
+            },
+            select: { id: true },
+          });
+          if (!free)
+            return {
+              ok: false,
+              error:
+                "Unidad no disponible. Revisá reservas, ventas y traslados abiertos.",
+            };
+          if (action === "approve") {
+            await tx.transferOrder.update({
+              where,
+              data: {
+                status: "APROBADO",
+                approvedById: s.uid,
+                approvedAt: now,
+              },
+            });
+            return { ok: true };
+          }
+          await tx.transferOrder.update({
+            where,
+            data: {
+              status: "EN_TRANSITO",
+              dispatchedById: s.uid,
+              dispatchedAt: now,
+            },
+          });
+          await tx.motorcycleUnit.update({
+            where: { id },
+            data: { status: "IN_TRANSFER" },
+          });
+        }
+        const entering = action === "receive";
         await addMovement(tx, {
-          unitId: transfer.motorcycleUnitId,
-          branchId: transfer.originBranchId,
-          type: "AJUSTE",
-          reason: `Traslado ${transfer.transferNumber} cancelado (retorno)`,
-          notes: input.notes?.trim() || null,
-          userId: session.uid,
+          unitId: id,
+          branchId: entering ? t.destinationBranchId : t.originBranchId,
+          type: entering ? "TRASLADO_ENTRADA" : "TRASLADO_SALIDA",
+          reason: "Traslado " + t.transferNumber,
+          notes: t.reason,
+          userId: s.uid,
         });
-      }
-    });
-    return { ok: true };
+        return { ok: true };
+      },
+    );
   } catch {
-    return { ok: false, error: "No se pudo cancelar el traslado." };
+    return stale;
   }
 }
-
+export async function approveTransfer(input: TransferInput) {
+  return changeTransfer(input, "approve");
+}
+export async function dispatchTransfer(input: TransferInput) {
+  return changeTransfer(input, "dispatch");
+}
+export async function receiveTransfer(input: TransferInput) {
+  return changeTransfer(input, "receive");
+}
+export async function cancelTransfer(input: TransferInput) {
+  return changeTransfer(input, "cancel");
+}
 // --- Scope helper --------------------------------------------------------
 
 /**
@@ -1417,7 +1419,52 @@ function scopeAllows(
   const scope = getOperationsScopeForUser(role, actorBranch, userId);
   if (scope.level === "global") return true;
   if (scope.level === "branch") return record.branchCode === scope.branchCode;
-  return record.sellerId === scope.userId;
+  return (
+    record.branchCode === scope.branchCode && record.sellerId === scope.userId
+  );
 }
 
 type SaleTypeInput = "CONTADO" | "FINANCIAMIENTO_EXTERNO";
+
+export async function findTransferUnits(origin: string, term: string) {
+  const s = await getCurrentUserSession();
+  if (
+    !s ||
+    !canManageTransfers(s.roleEnum) ||
+    !isDatabaseConfigured() ||
+    !origin
+  )
+    return [];
+  const db = getPrisma();
+  if (s.roleEnum !== "ADMIN") {
+    if (!canApproveTransfers(s.roleEnum) && s.branchId !== origin) return [];
+    if (
+      !(await db.branch.findFirst({
+        where: { code: s.branchId, isActive: true },
+      }))
+    )
+      return [];
+  }
+  const q = term.trim().slice(0, 100);
+  return db.motorcycleUnit.findMany({
+    where: {
+      ...transferable,
+      branch: { code: origin, isActive: true },
+      transferOrders: { none: liveTransfer },
+      OR: q
+        ? ["name", "chassisNumber", "model", "brand", "color"].map((key) => ({
+            [key]: { contains: q, mode: "insensitive" },
+          }))
+        : undefined,
+    },
+    select: {
+      id: true,
+      name: true,
+      chassisNumber: true,
+      color: true,
+      year: true,
+    },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    take: 51,
+  });
+}

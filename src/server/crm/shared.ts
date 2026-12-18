@@ -499,7 +499,7 @@ export function phoneMatchKeys(value: string): string[] {
   const digits = value.replace(/\D/g, "");
   const national = nationalPhone(digits);
   if (!national) return digits ? [digits] : [];
-  return [...new Set([national, `505${national}`, digits])];
+  return [...new Set([national, `505${national}`, `00505${national}`, digits])];
 }
 
 /**

@@ -42,23 +42,28 @@ export type WhatsAppApiResult =
  * vendedor que ve el mensaje no puede resolverlo, y decírselo con un fallo
  * genérico lo mandaría a buscar un problema suyo que no existe.
  */
-function getPhoneNumberId(): string | null {
-  return process.env.WHATSAPP_PHONE_NUMBER_ID || null;
-}
-
-function getAccessToken(): string | null {
-  return process.env.WHATSAPP_ACCESS_TOKEN || null;
+function getAccessToken(id: string): string | null {
+  if (!/^[0-9]{4,32}$/.test(id)) return null;
+  return (
+    process.env["WHATSAPP_ACCESS_TOKEN_" + id] ||
+    (id === process.env.WHATSAPP_PHONE_NUMBER_ID
+      ? process.env.WHATSAPP_ACCESS_TOKEN
+      : null) ||
+    null
+  );
 }
 
 /** Lo que se puede comprobar antes de gastar una llamada de red. */
-export function checkWhatsAppCredentials(): WhatsAppApiFailure | null {
-  if (!getPhoneNumberId()) {
+export function checkWhatsAppCredentials(
+  line = process.env.WHATSAPP_PHONE_NUMBER_ID,
+): WhatsAppApiFailure | null {
+  if (process.env.WHATSAPP_SEND_ENABLED !== "true" || !line) {
     return {
       code: "sin-numero-configurado",
       detail: "WHATSAPP_PHONE_NUMBER_ID no configurado",
     };
   }
-  if (!getAccessToken()) {
+  if (!getAccessToken(line)) {
     return {
       code: "sin-token-configurado",
       detail: "WHATSAPP_ACCESS_TOKEN no configurado",
@@ -67,17 +72,22 @@ export function checkWhatsAppCredentials(): WhatsAppApiFailure | null {
   return null;
 }
 
-async function postToGraph(body: unknown): Promise<WhatsAppApiResult> {
-  const missing = checkWhatsAppCredentials();
+async function postToGraph(
+  body: unknown,
+  line = process.env.WHATSAPP_PHONE_NUMBER_ID,
+): Promise<WhatsAppApiResult> {
+  const missing = checkWhatsAppCredentials(line);
   if (missing) return { ok: false, failure: missing };
 
-  const phoneNumberId = getPhoneNumberId();
-  const token = getAccessToken();
+  const phoneNumberId = line;
+  const token = getAccessToken(line ?? "");
   const url = `${GRAPH_API_HOST}/${GRAPH_API_VERSION}/${phoneNumberId}/messages`;
 
   let response: Response;
   try {
     response = await fetch(url, {
+      signal: AbortSignal.timeout(12000),
+      redirect: "error",
       method: "POST",
       headers: {
         authorization: `Bearer ${token}`,
@@ -98,24 +108,8 @@ async function postToGraph(body: unknown): Promise<WhatsAppApiResult> {
   }
 
   if (!response.ok) {
-    // El cuerpo de error de Meta puede repetir el token; sólo se propaga el
-    // estado y el mensaje corto, nunca la respuesta completa.
-    let detail = `la API respondió ${response.status}`;
-    try {
-      const parsed: unknown = await response.json();
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        typeof (parsed as { error?: { message?: unknown } }).error?.message ===
-          "string"
-      ) {
-        detail = `${detail}: ${
-          (parsed as { error: { message: string } }).error.message
-        }`;
-      }
-    } catch {
-      // Un error sin JSON legible sigue siendo un error; basta con el estado.
-    }
+    // Never relay vendor error bodies, which can contain personal data.
+    const detail = `la API respondió ${response.status}`;
     return { ok: false, failure: { code: "rechazado-por-meta", detail } };
   }
 
@@ -148,14 +142,18 @@ function extractWaMessageId(body: unknown): string | null {
 export function sendWhatsAppText(
   phone: string,
   body: string,
+  line?: string,
 ): Promise<WhatsAppApiResult> {
-  return postToGraph({
-    messaging_product: "whatsapp",
-    recipient_type: "individual",
-    to: phone,
-    type: "text",
-    text: { preview_url: false, body },
-  });
+  return postToGraph(
+    {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: phone,
+      type: "text",
+      text: { preview_url: false, body },
+    },
+    line,
+  );
 }
 
 /**
@@ -172,6 +170,7 @@ export function sendWhatsAppText(
 export function sendWhatsAppTemplate(
   phone: string,
   templateName: string,
+  line?: string,
 ): Promise<WhatsAppApiResult> {
   const language = approvedTemplateLanguage(templateName);
   if (!language) {
@@ -184,11 +183,90 @@ export function sendWhatsAppTemplate(
     });
   }
 
-  return postToGraph({
-    messaging_product: "whatsapp",
-    recipient_type: "individual",
-    to: phone,
-    type: "template",
-    template: { name: templateName, language: { code: language } },
-  });
+  return postToGraph(
+    {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: phone,
+      type: "template",
+      template: { name: templateName, language: { code: language } },
+    },
+    line,
+  );
+}
+
+// Separate opt-in. A media read must never enable sending.
+export function canFetchMedia(line: string) {
+  return (
+    process.env.WHATSAPP_MEDIA_ENABLED === "true" && !!getAccessToken(line)
+  );
+}
+
+const formats = new Map([
+  ["application/pdf", "pdf"],
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["audio/ogg", "ogg"],
+  ["audio/mpeg", "mp3"],
+  ["video/mp4", "mp4"],
+]);
+export async function fetchMedia(line: string, id: string) {
+  if (!canFetchMedia(line) || !/^[0-9]{1,40}$/.test(id)) return null;
+  const cap = 5 * 1024 * 1024;
+  const read = (url: string) =>
+    fetch(url, {
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+      headers: { Authorization: "Bearer " + getAccessToken(line) },
+    });
+  const meta = await read(
+    GRAPH_API_HOST +
+      "/" +
+      GRAPH_API_VERSION +
+      "/" +
+      id +
+      "?phone_number_id=" +
+      line,
+  );
+  if (!meta.ok) return null;
+  const info = await meta.json();
+  const ext = formats.get(info.mime_type);
+  if (
+    !ext ||
+    !Number.isSafeInteger(info.file_size) ||
+    info.file_size <= 0 ||
+    info.file_size > cap
+  )
+    return null;
+  const url = new URL(info.url);
+  if (
+    url.origin !== "https://lookaside.fbsbx.com" ||
+    url.username ||
+    url.password
+  )
+    return null;
+  const response = await read(url.href);
+  if (!response.ok || !response.body) return null;
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(info.file_size);
+  let used = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (used + value.length > bytes.length) {
+      await reader.cancel();
+      return null;
+    }
+    bytes.set(value, used);
+    used += value.length;
+  }
+  if (used !== bytes.length) return null;
+  const digest = Buffer.from(await crypto.subtle.digest("SHA-256", bytes));
+  if (
+    ![digest.toString("hex"), digest.toString("base64")].includes(info.sha256)
+  )
+    return null;
+  return { bytes, ext };
 }

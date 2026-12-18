@@ -1,0 +1,3 @@
+# 11 SUPERVISION
+
+040bdf3 · src/server/whatsapp/metrics.ts limita attentionStats a ADMIN y GERENTE. Ventana móvil de 30 días, por cliente y línea autorizada. La media va de la primera entrada a la primera salida aceptada de un operador o eco APP. Excluye bienvenidas del sistema. Un hilo ya respondido puede volver a quedar pendiente. Se emplea la sucursal actual del cliente. Las quejas y evaluaciones corresponden a la cartera completa de esa sede. La asignación y el cierre se mantienen por cliente. Las notas privadas de desk.ts quedan separadas del canal externo. Faltan atribución histórica por sede, conversión por agente y contraste con tráfico real.

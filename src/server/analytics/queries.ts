@@ -1,3 +1,4 @@
+import {personalActivity,personalCustomer,personalLead,personalFile} from "@/server/crm/scope"
 import type { Prisma } from "@prisma/client";
 
 import {
@@ -62,7 +63,7 @@ export type AnalyticsContext = {
 type ResolvedScope =
   | { level: "global" }
   | { level: "branch"; branchId: string }
-  | { level: "personal"; userId: string; branchId: string | null }
+  | { level: "personal"; userId: string; branchCode:string; branchId: string | null }
   | { level: "empty" };
 
 async function resolveBranchId(branchCode: string): Promise<string | null> {
@@ -93,7 +94,7 @@ async function resolveContextScope(
   const branchId = scope.branchCode
     ? await resolveBranchId(scope.branchCode)
     : null;
-  return { level: "personal", userId: scope.userId, branchId };
+  return branchId&&scope.branchCode?{level:"personal",userId:scope.userId,branchId,branchCode:scope.branchCode}:{level:"empty"};
 }
 
 function scopeLevelOf(resolved: ResolvedScope): AnalyticsScopeLevel {
@@ -108,79 +109,37 @@ function scopeLevelOf(resolved: ResolvedScope): AnalyticsScopeLevel {
 
 function leadFilter(r: ResolvedScope): Prisma.LeadWhereInput {
   if (r.level === "branch") return { branchId: r.branchId };
-  if (r.level === "personal") {
-    return { OR: [{ assignedSellerId: r.userId }, { createdById: r.userId }] };
-  }
+  if(r.level==="personal")return personalLead(r);
   return {};
 }
 
 function customerFilter(r: ResolvedScope): Prisma.CustomerWhereInput {
   if (r.level === "branch") return { branchId: r.branchId };
-  if (r.level === "personal") {
-    return {
-      OR: [
-        { leads: { some: leadFilter(r) } },
-        { customerFiles: { some: { sellerId: r.userId } } },
-      ],
-    };
-  }
+  if(r.level==="personal")return personalCustomer(r);
   return {};
 }
 
 function customerFileFilter(r: ResolvedScope): Prisma.CustomerFileWhereInput {
   if (r.level === "branch") return { branchId: r.branchId };
-  if (r.level === "personal") {
-    return {
-      OR: [
-        { sellerId: r.userId },
-        {
-          lead: {
-            is: {
-              OR: [
-                { assignedSellerId: r.userId },
-                { createdById: r.userId },
-              ],
-            },
-          },
-        },
-      ],
-    };
-  }
+  if(r.level==="personal")return personalFile(r);
   return {};
 }
 
 function activityFilter(r: ResolvedScope): Prisma.ActivityWhereInput {
   if (r.level === "branch") return { branchId: r.branchId };
-  if (r.level === "personal") {
-    return {
-      OR: [
-        { userId: r.userId },
-        { customerFile: { is: { sellerId: r.userId } } },
-        {
-          lead: {
-            is: {
-              OR: [
-                { assignedSellerId: r.userId },
-                { createdById: r.userId },
-              ],
-            },
-          },
-        },
-      ],
-    };
-  }
+  if(r.level==="personal")return personalActivity(r);
   return {};
 }
 
 function reservationFilter(r: ResolvedScope): Prisma.ReservationWhereInput {
   if (r.level === "branch") return { branchId: r.branchId };
-  if (r.level === "personal") return { sellerId: r.userId };
+  if (r.level === "personal") return { branchId:r.branchId??"__none__",sellerId: r.userId };
   return {};
 }
 
 function saleFilter(r: ResolvedScope): Prisma.SaleWhereInput {
   if (r.level === "branch") return { branchId: r.branchId };
-  if (r.level === "personal") return { sellerId: r.userId };
+  if (r.level === "personal") return { branchId:r.branchId??"__none__",sellerId: r.userId };
   return {};
 }
 

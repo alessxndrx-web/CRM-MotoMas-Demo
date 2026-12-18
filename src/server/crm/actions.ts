@@ -1,5 +1,10 @@
 "use server";
 
+import {branchLines} from "@/server/whatsapp/lines"
+import {personalLead} from "@/server/crm/scope"
+import {initialFile} from "@/server/crm/initial";
+import {validLenders} from "@/server/crm/lenders";
+import {validId,formatId,cleanExtras,type Extra} from "@/server/crm/commercial";
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -74,19 +79,18 @@ function sessionBranchCode(branchId: string): string | null {
  * varias acciones, y repetirla era garantizar que una de ellas acabara
  * divergiendo.
  */
-function leadInScope(
+async function leadInScope(
   scope: CrmScope,
   lead: {
+    id:string;
     assignedSellerId: string | null;
     createdById: string | null;
     branch: { code: string };
   },
-): boolean {
-  if (scope.level === "global") return true;
-  if (scope.level === "branch") return lead.branch.code === scope.branchCode;
-  return (
-    lead.assignedSellerId === scope.userId || lead.createdById === scope.userId
-  );
+): Promise<boolean> {
+  if(scope.level==="global")return true
+  if(scope.level==="branch")return lead.branch.code===scope.branchCode
+  return !!await getPrisma().lead.findFirst({where:{id:lead.id,...personalLead(scope)},select:{id:true}})
 }
 
 /**
@@ -107,7 +111,7 @@ async function resolveBranchSeller(
   if (seller.role !== "VENDEDOR" && seller.role !== "LIDER_VENTAS" && seller.role !== "CALL_CENTER") {
     return { ok: false, error: "Solo puedes asignar a un vendedor o líder de ventas." };
   }
-  if (seller.role !== "CALL_CENTER" && seller.branchId !== branchId) {
+  if (seller.role === "CALL_CENTER" || seller.branchId !== branchId) {
     return { ok: false, error: "El vendedor debe pertenecer a la misma sucursal." };
   }
   return { ok: true, id: seller.id };
@@ -413,7 +417,7 @@ export async function updateLeadStatusAction(input: {
     });
     if (!lead) return { ok: false, error: "El lead no existe." };
 
-    if (!leadInScope(scope, lead)) {
+    if (!await leadInScope(scope, lead)) {
       return { ok: false, error: "Este lead no está dentro de tu alcance." };
     }
 
@@ -503,7 +507,10 @@ async function describeAmbiguity(
  * Gerente y Administrador pueden dejarlo sin asignar o asignarlo a un vendedor
  * de esa sucursal.
  */
-export async function createCustomerAction(input: {
+export async function createCustomerAction(input: Extra & {
+  requestId?:string;
+  foreignId?:string;
+  messageId?:string;
   nombre: string;
   telefono: string;
   cedula?: string | null;
@@ -537,6 +544,12 @@ export async function createCustomerAction(input: {
     return { ok: false, error: "El correo no tiene un formato válido." };
   }
 
+
+  if(input.lender!==undefined&&!validLenders(input.lender))return {ok:false,error:"Elegí una o varias financieras o marcá No aplica."}
+  const foreignId=input.foreignId?.trim().toUpperCase()||null
+  if(foreignId && (input.cedula?.trim() || !/^[A-Z0-9-]{4,32}$/.test(foreignId)))return {ok:false,error:"Revisa el documento extranjero o selecciona una sola identificación."}
+  if(input.requestId && !/^[a-f0-9-]{36}$/i.test(input.requestId))return {ok:false,error:"Solicitud inválida."}
+  const registrationKey=input.requestId?session.uid+":"+input.requestId:null
   const actorBranch = sessionBranchCode(session.branchId);
   const requested = (input.branchCode ?? "").trim();
   let branchCode: string;
@@ -573,7 +586,6 @@ export async function createCustomerAction(input: {
       assignedSellerId = seller.id;
     } else if (
       session.roleEnum === "VENDEDOR" ||
-      session.roleEnum === "CALL_CENTER" ||
       session.roleEnum === "LIDER_VENTAS"
     ) {
       // Patch CRM-QA1. Un vendedor que registra un cliente se lo queda: si
@@ -584,7 +596,15 @@ export async function createCustomerAction(input: {
 
     const outcome = await prisma.$transaction(async (tx) => {
       await lockIdentity(tx, { phone, cedula });
-      const match = await findIdentityMatch(tx, { phone, cedula });
+      if(registrationKey){
+        const prior=await tx.customer.findUnique({where:{registrationKey}})
+        if(prior){
+          if(prior.phoneNormalized!==phone || prior.branchId!==branch.id || prior.name!==name || !await canAccessCustomer(scope,prior.id))throw Error("STALE_REQUEST")
+          return {type:"EXISTENTE" as const,customerId:prior.id,branchName:branch.name}
+        }
+      }
+      if(foreignId && await tx.customer.findUnique({where:{foreignId}}))throw Error("FOREIGN_CONFLICT")
+      const match = await findIdentityMatch(tx, { phone, cedula:validId(input.cedula??"")?cedula:null });
 
       if (match.kind === "CEDULA") {
         // La cédula identifica: es esa persona. Si quien registra puede verla,
@@ -601,13 +621,14 @@ export async function createCustomerAction(input: {
         }
       }
 
+      if(!validId(input.cedula??""))throw Error("INVALID_ID")
       const created = await tx.customer.create({
         data: {
-          branchId: branch.id,
+          deskOwnerId:session.roleEnum==="CALL_CENTER"?session.uid:null,branchId: branch.id, registrationKey,foreignId,address:cleanExtras(input).address,
           name,
           phone,
           phoneNormalized: phone,
-          cedula: input.cedula?.trim() || null,
+          cedula: formatId(input.cedula??"") || null,
           cedulaNormalized: cedula,
           email,
           ...(assignedSellerId
@@ -619,6 +640,14 @@ export async function createCustomerAction(input: {
             : {}),
         },
       });
+      if(input.messageId){
+        if(session.roleEnum!=="ADMIN"||match.kind!=="NINGUNA")throw Error("REVIEW")
+        const message=await tx.whatsAppMessage.findFirstOrThrow({where:{id:input.messageId,phone:{in:phoneMatchKeys(phone)},customerId:null,leadId:null,direction:"ENTRANTE"}})
+        if(!(await branchLines(branch.id,tx)).some(l=>l.id===message.businessNumberId))throw Error("LINE_SCOPE")
+        const linked=await tx.whatsAppMessage.updateMany({where:{customerId:null,leadId:null,phone:message.phone,businessNumberId:message.businessNumberId},data:{customerId:created.id}})
+        if(!linked.count)throw Error("REVIEW")
+      }
+      await initialFile(tx,created,session.uid,input)
       if (match.kind === "AMBIGUA") {
         await tx.userAuditLog.create({
           data: {
@@ -654,7 +683,9 @@ export async function createCustomerAction(input: {
     return outcome.type === "EXISTENTE"
       ? { ok: true, customerId: outcome.customerId, deduped: true, branchName: outcome.branchName }
       : { ok: true, customerId: outcome.customerId, deduped: false, branchName: branch.name };
-  } catch {
+  } catch (e) {
+    if(e instanceof Error && e.message==="INVALID_ID")return {ok:false,error:"Revisa la cédula. Usa XXX-XXXXXX-XXXXL."}
+    if(e instanceof Error && e.message==="FOREIGN_CONFLICT")return {ok:false,error:"Documento ya registrado. Solicita revisión."}
     return { ok: false, error: "No se pudo registrar el cliente." };
   }
 }
@@ -710,6 +741,7 @@ export type LeadConversionResolution =
  * dos peticiones llegan a la vez (se relee el lead tras obtener el candado).
  */
 export async function convertLeadToCustomerAction(input: {
+  intake?:boolean;
   leadId: string;
   resolucion?: LeadConversionResolution | null;
 }): Promise<ConvertLeadResult> {
@@ -730,7 +762,7 @@ export async function convertLeadToCustomerAction(input: {
       where: { id: input.leadId },
       include: { branch: true, assignedSeller: true },
     });
-    if (!lead || !leadInScope(scope, lead)) {
+    if (!lead || !await leadInScope(scope, lead)) {
       return { ok: false, error: "El lead no existe o no está en tu alcance." };
     }
     if (lead.customerId) {
@@ -774,6 +806,7 @@ export async function convertLeadToCustomerAction(input: {
         return { type: "YA_CONVERTIDO" as const, customerId: current.customerId };
       }
       const match = await findIdentityMatch(tx, { phone, cedula });
+      if(input.intake&&match.kind!=="NINGUNA")throw Error("IDENTITY_REVIEW")
       const candidateIds =
         match.kind === "CEDULA"
           ? [match.customer.id]
@@ -865,6 +898,8 @@ export async function convertLeadToCustomerAction(input: {
         data: { customerId: created.id },
       });
       if (linked.count === 0) throw new Error("LEAD_ALREADY_CONVERTED");
+      await tx.whatsAppMessage.updateMany({where:{leadId:lead.id,customerId:null},data:{customerId:created.id}})
+      await initialFile(tx,created,session.uid,{motorcycleInterest:lead!.motorcycleInterest??""},lead!.id)
       if (match.kind !== "NINGUNA") {
         await tx.userAuditLog.create({
           data: {
@@ -1059,7 +1094,7 @@ export async function createExpedienteAction(input: {
         where: { id: input.leadId },
         include: { branch: true },
       });
-      if (!found || !leadInScope(scope, found)) {
+      if (!found || !await leadInScope(scope, found)) {
         return { ok: false, error: "El lead no existe o no está en tu alcance." };
       }
       if (found.customerId && found.customerId !== customer.id) {
@@ -1431,7 +1466,7 @@ export async function setLeadMotorcycleAction(input: {
       include: { branch: true },
     });
     if (!lead) return { ok: false, error: "El lead no existe." };
-    if (!leadInScope(scope, lead)) {
+    if (!await leadInScope(scope, lead)) {
       return { ok: false, error: "Este lead no está dentro de tu alcance." };
     }
 
@@ -1501,7 +1536,7 @@ export async function setLeadCampaignAction(input: {
       where: { id: input.leadId },
       include: { branch: true },
     });
-    if (!lead || !leadInScope(scope, lead)) {
+    if (!lead || !await leadInScope(scope, lead)) {
       return { ok: false, error: "El lead no existe o no está en tu alcance." };
     }
     const next = input.campaignId?.trim() || null;
@@ -1581,9 +1616,10 @@ export async function assignCustomerAction(input: {
 
     const sellerId = input.sellerId?.trim() || null;
     if (!sellerId) {
-      await prisma.customer.update({
-        where: { id: customer.id },
-        data: { assignedSellerId: null, assignedById: session.uid, assignedAt: new Date() },
+      if(session.roleEnum==="CALL_CENTER")return {ok:false,error:"Elige un vendedor."}
+      await prisma.$transaction(async tx=>{
+        await tx.customer.update({where:{id:customer.id,updatedAt:customer.updatedAt},data:{assignedSellerId:null,assignedById:session.uid,assignedAt:new Date(),...customer.assignedSellerId===customer.deskOwnerId?{deskOwnerId:null,deskVersion:{increment:1}}:{}}})
+        await tx.userAuditLog.create({data:{actorUserId:session.uid,action:"CUSTOMER_ASSIGNED",targetType:"Customer",targetId:customer.id,description:JSON.stringify({from:customer.assignedSellerId,to:null})}})
       });
       revalidatePath("/panel/clientes");
       return { ok: true };
@@ -1601,7 +1637,7 @@ export async function assignCustomerAction(input: {
     }
     // Un rol de sucursal sólo reparte dentro de la suya; el Administrador, que
     // es global, reparte al equipo de la sucursal del cliente.
-    if (seller.role !== "CALL_CENTER" && seller.branch?.code !== customer.branch.code) {
+    if (seller.role === "CALL_CENTER" || seller.branch?.code !== customer.branch.code) {
       return {
         ok: false,
         error: "Solo puedes asignar el cliente a un vendedor de su sucursal.",
@@ -1610,13 +1646,15 @@ export async function assignCustomerAction(input: {
 
     await prisma.$transaction(async (tx) => {
       await tx.customer.update({
-        where: { id: customer.id },
+        where: { id: customer.id,updatedAt:customer.updatedAt },
         data: {
           assignedSellerId: seller.id,
+          ...(customer.deskOwnerId && customer.deskOwnerId===customer.assignedSellerId && customer.deskOwnerId!==seller.id ? {deskOwnerId:null,deskVersion:{increment:1}}:{}),
           assignedById: session.uid,
           assignedAt: new Date(),
         },
       });
+      await tx.userAuditLog.create({data:{actorUserId:session.uid,action:"CUSTOMER_ASSIGNED",targetType:"Customer",targetId:customer.id,description:JSON.stringify({from:customer.assignedSellerId,to:seller.id})}})
       await notifyUsers(tx, {
         userIds: [seller.id],
         exceptUserId: session.uid,

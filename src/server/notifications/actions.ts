@@ -1,7 +1,9 @@
 "use server";
 
 import { getCurrentUserSession } from "@/server/auth/context";
-import { canOperateActivities } from "@/server/auth/access";
+import {personalActivity,personalCustomer} from "@/server/crm/scope"
+import type {Prisma} from "@prisma/client"
+import { canOperateActivities,getCrmScopeForUser } from "@/server/auth/access";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
 import {
   hrefForNotification,
@@ -47,15 +49,27 @@ export async function getMyNotificationsAction(): Promise<MyNotificationsResult>
   if (!session) return empty;
 
   const prisma = getPrisma();
+  const scope=getCrmScopeForUser(session.roleEnum,session.branchId,session.uid)
+  const branch={branch:{code:session.branchId}}
+  const visible:Prisma.UserNotificationWhereInput=scope.level==="global"?{}:{
+   AND:[
+    {OR:[{customerId:null},{customer:{is:scope.level==="personal"?personalCustomer(scope):branch}},
+      {kind:"ACTIVIDAD_ASIGNADA",customer:{is:{...branch,activities:{some:{...branch,userId:session.uid,status:"PENDIENTE"}}}}}]},
+    {OR:[{leadId:null},{lead:{is:{...branch,...scope.level==="personal"?{assignedSellerId:session.uid}:{}}}}]},
+    {OR:[{reservationId:null},{reservation:{is:branch}}]},
+    {OR:[{paymentRequestId:null},{paymentRequest:{is:branch}}]}
+   ]
+  }
   const dueWhere = {
+    ...scope.level==="personal"?personalActivity(scope):{},
     userId: session.uid,
     status: "PENDIENTE" as const,
     scheduledAt: { lte: new Date(Date.now() + 24*60*60*1000) },
-    ...(["ADMIN","CALL_CENTER"].includes(session.roleEnum) ? {} : { branch: { code: session.branchId } }),
+    ...(["ADMIN"].includes(session.roleEnum) ? {} : { branch: { code: session.branchId } }),
   };
   const [rows, unread, dueActivities, dueCount] = await Promise.all([
     prisma.userNotification.findMany({
-      where: { userId: session.uid },
+      where: { ...visible,userId: session.uid },
       // El código de seguimiento se pide prestado al lead para derivar el
       // enlace: el aviso no duplica el dato de negocio.
       include: { lead: { select: { trackingCode: true } } },
@@ -63,7 +77,7 @@ export async function getMyNotificationsAction(): Promise<MyNotificationsResult>
       take: POLL_LIMIT,
     }),
     prisma.userNotification.count({
-      where: { userId: session.uid, readAt: null },
+      where: { ...visible,userId: session.uid, readAt: null },
     }),
     canOperateActivities(session.roleEnum) ? prisma.activity.findMany({where:dueWhere,select:{id:true,description:true,scheduledAt:true,customer:{select:{name:true}},lead:{select:{name:true}}},orderBy:{scheduledAt:"asc"},take:10}) : Promise.resolve([]),
     canOperateActivities(session.roleEnum) ? prisma.activity.count({where:dueWhere}) : Promise.resolve(0),
