@@ -5,15 +5,15 @@ import { getPrisma } from "@/server/db/prisma";
 import { decimalToNumber } from "@/server/finance/money";
 import type { PostingPipelineOptions } from "@/server/finance/posting/pipeline";
 import {
+  executePosting,
   runPostingPipeline,
   runReversalPipeline,
-} from "@/server/finance/posting/pipeline";
- import { postingRegistry } from "@/server/finance/posting/registry";
+} from "@/server/finance/service";
+import { postingRegistry } from "@/server/finance/posting/registry";
 import {
   listPostingRecords,
   type PostingDb,
 } from "@/server/finance/posting/repository";
-import { executePosting } from "@/server/finance/posting/service";
 import type {
   PostingEventValue,
   PostingRequest,

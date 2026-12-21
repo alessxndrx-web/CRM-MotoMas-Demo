@@ -11,6 +11,12 @@ import {
 import { requireAuth } from "@/server/auth/context";
 import { getCurrentPosSession } from "@/server/pos/auth";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
+import { isFinancialRuleError } from "@/server/finance/errors";
+import { accountForPosReceipt, accountForPosSale } from "@/server/pos/use-cases/accounting";
+import { enforcePosCatalogPricing } from "@/server/finance/automation/mode";
+import { findSaleReplay, isPurchaseRequestId, purchaseFingerprint, replayConflict } from "@/server/pos/use-cases/replay";
+import { accountForPurchaseReturn } from "@/server/pos/use-cases/purchase-return-accounting";
+import { getPosPricingSupervisor } from "@/server/pos/use-cases/pricing-authorization";
 import {
   listPosInventory,
   searchPosCustomers,
@@ -744,16 +750,19 @@ const PURCHASE_NO_ITEMS = "La orden de compra necesita al menos una línea.";
 async function recordPurchaseEvent(
   tx: Prisma.TransactionClient,
   input: {
+    id?: string;
     orderId: string;
     type: Prisma.PosPurchaseOrderEventCreateInput["type"];
     actorId: string;
     productId?: string;
     quantity?: number;
     reason?: string | null;
+    requestFingerprint?: string;
   },
 ): Promise<void> {
   await tx.posPurchaseOrderEvent.create({
     data: {
+      id: input.id,
       orderId: input.orderId,
       type: input.type,
       actorId: input.actorId,
@@ -763,6 +772,7 @@ async function recordPurchaseEvent(
           ? null
           : new Prisma.Decimal(input.quantity.toFixed(3)),
       reason: input.reason ?? null,
+      requestFingerprint: input.requestFingerprint,
     },
   });
 }
@@ -1419,6 +1429,7 @@ export async function receivePosPurchaseOrderAction(input: {
   warehouseId: string;
   lines: Array<{ itemId: string; quantity: number }>;
   notes?: string | null;
+  receiptId?: string;
 }): Promise<
   | {
       ok: true;
@@ -1429,6 +1440,10 @@ export async function receivePosPurchaseOrderAction(input: {
 > {
   const auth = await authorizePurchasing();
   if (!auth.ok) return auth;
+  const receiptId = input.receiptId ?? crypto.randomUUID();
+  if (!isPurchaseRequestId(receiptId)) {
+    return { ok: false, error: "Identificador de recepción inválido." };
+  }
 
   if (!input.lines.length) {
     return { ok: false, error: "La recepción necesita al menos una línea." };
@@ -1452,6 +1467,7 @@ export async function receivePosPurchaseOrderAction(input: {
     return { ok: false, error: "Una línea no puede recibirse dos veces a la vez." };
   }
   const notes = sanitizePosText(input.notes);
+  const fingerprint = purchaseFingerprint([input.orderId, input.warehouseId, auth.userId, notes], requested);
 
   try {
     const result = await getPrisma().$transaction(async (tx) => {
@@ -1470,6 +1486,20 @@ export async function receivePosPurchaseOrderAction(input: {
       });
       if (!order) throw new PosPurchaseError(PURCHASE_NOT_FOUND);
 
+      if (!canAccessBranch(auth.role, auth.branchId, order.branch.code)) {
+        throw new PosPurchaseError("No puedes recibir órdenes de esa sucursal.");
+      }
+      const priorReceipt = await tx.posPurchaseOrderEvent.findFirst({ where: {
+        id: receiptId, orderId: order.id, type: { in: ["RECEPCION_TOTAL", "RECEPCION_PARCIAL"] },
+      } });
+      if (priorReceipt && (priorReceipt.actorId !== auth.userId ||
+          (priorReceipt.requestFingerprint && priorReceipt.requestFingerprint !== fingerprint))) {
+        throw new PosPurchaseError(replayConflict);
+      }
+      if (priorReceipt) return { status: order.status, received: order.items.map((item) => ({
+        itemId: item.id, receivedQuantity: item.receivedQuantity.toNumber(), pending: item.quantity.minus(item.receivedQuantity).toNumber(),
+      })) };
+
       if (order.status === "ANULADA") {
         throw new PosPurchaseError("Una orden anulada no puede recibirse.");
       }
@@ -1478,9 +1508,6 @@ export async function receivePosPurchaseOrderAction(input: {
       }
       if (order.status === "RECIBIDA") {
         throw new PosPurchaseError("Esta orden ya se recibió por completo.");
-      }
-      if (!canAccessBranch(auth.role, auth.branchId, order.branch.code)) {
-        throw new PosPurchaseError("No puedes recibir órdenes de esa sucursal.");
       }
       if (!order.supplier.isActive) {
         throw new PosPurchaseError("El proveedor está inactivo.");
@@ -1573,8 +1600,10 @@ export async function receivePosPurchaseOrderAction(input: {
       // tipo de la operación: si **esta** recepción cerró la orden es un hecho
       // del momento que una devolución posterior volvería irrecuperable.
       const receiptType = complete ? "RECEPCION_TOTAL" : "RECEPCION_PARCIAL";
-      for (const line of ordered) {
+      for (const [index, line] of ordered.entries()) {
         await recordPurchaseEvent(tx, {
+          id: index === 0 ? receiptId : undefined,
+          requestFingerprint: index === 0 ? fingerprint : undefined,
           orderId: order.id,
           type: receiptType,
           actorId: auth.userId,
@@ -1583,6 +1612,21 @@ export async function receivePosPurchaseOrderAction(input: {
           reason: notes,
         });
       }
+
+      const valuedItems = ordered.map(({ item, quantity }) => {
+        const preceding = item.receivedQuantity;
+        const cumulative = preceding.plus(new Prisma.Decimal(quantity.toFixed(3)));
+        const prorate = (base: Prisma.Decimal) => base.times(cumulative).div(item.quantity).toDecimalPlaces(2)
+          .minus(base.times(preceding).div(item.quantity).toDecimalPlaces(2));
+        return { itemId: item.id, quantity: quantity.toFixed(3),
+          subtotal: prorate(item.total.minus(item.tax)).toFixed(2), tax: prorate(item.tax).toFixed(2) };
+      });
+      const value = valuedItems.reduce((sum, line) => ({
+        subtotal: sum.subtotal.plus(line.subtotal), tax: sum.tax.plus(line.tax),
+      }), { subtotal: new Prisma.Decimal(0), tax: new Prisma.Decimal(0) });
+      await accountForPosReceipt(tx, { userId: auth.userId, role: auth.role }, {
+        id: receiptId, branchId: order.branchId, number: order.orderNumber, receivedAt: new Date(), ...value, items: valuedItems,
+      });
 
       return {
         status: nextStatus,
@@ -1602,7 +1646,7 @@ export async function receivePosPurchaseOrderAction(input: {
     return {
       ok: false,
       error:
-        error instanceof PosPurchaseError || error instanceof PosInventoryError
+        error instanceof PosPurchaseError || error instanceof PosInventoryError || isFinancialRuleError(error)
           ? error.message
           : "No se pudo registrar la recepción.",
     };
@@ -1658,6 +1702,7 @@ export async function receivePosPurchaseOrderAction(input: {
  */
 export async function returnPosPurchaseOrderAction(input: {
   orderId: string;
+  returnId?: string;
   warehouseId: string;
   lines: Array<{ itemId: string; quantity: number }>;
   reason: string;
@@ -1699,6 +1744,9 @@ export async function returnPosPurchaseOrderAction(input: {
   if (new Set(requested.map((line) => line.itemId)).size !== requested.length) {
     return { ok: false, error: "Una línea no puede devolverse dos veces a la vez." };
   }
+  const returnId = input.returnId ?? crypto.randomUUID();
+  if (!isPurchaseRequestId(returnId)) return { ok: false, error: "Identificador de devolución inválido." };
+  const fingerprint = purchaseFingerprint([input.orderId, input.warehouseId, auth.userId, reason, notes], requested);
 
   try {
     const result = await getPrisma().$transaction(async (tx) => {
@@ -1716,6 +1764,19 @@ export async function returnPosPurchaseOrderAction(input: {
         },
       });
       if (!order) throw new PosPurchaseError(PURCHASE_NOT_FOUND);
+      if (!canAccessBranch(auth.role, auth.branchId, order.branch.code)) {
+        throw new PosPurchaseError("No puedes devolver órdenes de esa sucursal.");
+      }
+      const previous = await tx.posPurchaseOrderEvent.findUnique({ where: { id: returnId } });
+      if (previous) {
+        if (previous.orderId !== order.id || previous.type !== "DEVOLUCION" || previous.requestFingerprint !== fingerprint) {
+          throw new PosPurchaseError(replayConflict);
+        }
+        return { returned: order.items.map((item) => ({
+          itemId: item.id, returnedQuantity: item.returnedQuantity.toNumber(),
+          returnable: item.receivedQuantity.minus(item.returnedQuantity).toNumber(),
+        })) };
+      }
 
       // Una orden anulada no tiene mercancía que devolver: la anulación solo es
       // posible mientras nada se recibió (POS1.2-C).
@@ -1724,9 +1785,6 @@ export async function returnPosPurchaseOrderAction(input: {
       }
       if (order.status === "BORRADOR" || order.status === "APROBADA") {
         throw new PosPurchaseError("Esta orden todavía no ha recibido mercancía.");
-      }
-      if (!canAccessBranch(auth.role, auth.branchId, order.branch.code)) {
-        throw new PosPurchaseError("No puedes devolver órdenes de esa sucursal.");
       }
       if (!order.supplier.isActive) {
         throw new PosPurchaseError("El proveedor está inactivo.");
@@ -1787,14 +1845,21 @@ export async function returnPosPurchaseOrderAction(input: {
       }
 
       // Patch POS1.2-E. Un evento por línea, con el motivo de la devolución.
-      for (const line of ordered) {
+      for (const [index, line] of ordered.entries()) {
+        const eventId = index === 0 ? returnId : crypto.randomUUID();
         await recordPurchaseEvent(tx, {
+          id: eventId,
+          requestFingerprint: index === 0 ? fingerprint : undefined,
           orderId: order.id,
           type: "DEVOLUCION",
           actorId: auth.userId,
           productId: line.item.productId,
           quantity: line.quantity,
           reason,
+        });
+        await accountForPurchaseReturn(tx, { userId: auth.userId, role: auth.role }, {
+          eventId, branchId: order.branchId, orderId: order.id, number: order.orderNumber, itemId: line.item.id,
+          quantity: new Prisma.Decimal(line.quantity), returnedBefore: line.item.returnedQuantity, date: new Date(),
         });
       }
 
@@ -2545,6 +2610,7 @@ export async function checkoutPosSaleAction(input: {
    * esto solo lo nombra.
    */
   idempotencyKey?: string;
+  pricingOverrideEvidence?: string;
   /**
    * Patch POS1.1-E — **obligatorio**: de dónde salen las existencias.
    *
@@ -2629,6 +2695,11 @@ export async function checkoutPosSaleAction(input: {
   const branch = { id: scope.branchId };
 
   const idempotencyKey = sanitizePosText(input.idempotencyKey, 100);
+  const replay = { branchId: branch.id, operatorId: auth.operatorId, warehouseId: input.warehouseId,
+    customerId: input.customerId ?? null, notes: sanitizePosText(input.notes), lines, payments };
+  const enforceCatalogue = enforcePosCatalogPricing();
+  const overrideEvidence = sanitizePosText(input.pricingOverrideEvidence, 500);
+  const supervisor = enforceCatalogue && overrideEvidence ? await getPosPricingSupervisor(auth.branchCode) : null;
 
   try {
     const sale = await getPrisma().$transaction(async (tx) => {
@@ -2636,10 +2707,8 @@ export async function checkoutPosSaleAction(input: {
       // venta, se devuelve aquella: ni líneas, ni pagos, ni un segundo consumo
       // de mercancía. Es el reintento el que no debe costar dinero.
       if (idempotencyKey) {
-        const already = await tx.posSale.findUnique({
-          where: { idempotencyKey },
-          select: { id: true, saleNumber: true },
-        });
+        const already = await findSaleReplay(tx, idempotencyKey, replay);
+        if (already === false) throw new PosCheckoutError(replayConflict);
         if (already) return already;
       }
 
@@ -2697,15 +2766,30 @@ export async function checkoutPosSaleAction(input: {
       // congelan: lo leído fuera podría haber cambiado antes del `create`.
       const products = await tx.posProduct.findMany({
         where: { id: { in: lines.map((line) => line.productId) } },
-        select: { id: true, isActive: true, name: true, sku: true },
+        select: { id: true, isActive: true, name: true, sku: true, unitPrice: true, defaultTaxRate: true },
       });
       const byId = new Map(products.map((product) => [product.id, product]));
+      const changedPrices: { productId: string; catalogPrice: string; chargedPrice: string; discount: string }[] = [];
       for (const line of lines) {
         const product = byId.get(line.productId);
         if (!product) throw new PosCheckoutError("El producto no existe.");
+        if (enforceCatalogue) {
+          const base = new Prisma.Decimal(line.unitPrice).times(line.quantity).minus(line.discount);
+          const tax = base.times(product.defaultTaxRate).div(100).toDecimalPlaces(2);
+          if (base.lt(0) || !tax.equals(line.tax)) {
+            throw new PosCheckoutError("El precio o impuesto cambió. Vuelve a agregar el artículo desde el catálogo vigente.");
+          }
+          if (!product.unitPrice.equals(line.unitPrice) || line.discount !== 0) changedPrices.push({
+            productId: product.id, catalogPrice: product.unitPrice.toFixed(2),
+            chargedPrice: line.unitPrice.toFixed(2), discount: line.discount.toFixed(2),
+          });
+        }
         if (!product.isActive) {
           throw new PosCheckoutError("El producto está inactivo.");
         }
+      }
+      if (changedPrices.length && !supervisor) {
+        throw new PosCheckoutError("El precio y el descuento requieren autorización de la sucursal y un motivo.");
       }
 
       if (input.customerId) {
@@ -2816,6 +2900,12 @@ export async function checkoutPosSaleAction(input: {
         },
         select: { id: true, saleNumber: true },
       });
+      if (supervisor && overrideEvidence && changedPrices.length) {
+        await tx.userAuditLog.create({ data: {
+          actorUserId: supervisor.uid, action: "POS_PRICING_OVERRIDE", targetType: "PosSale",
+          targetId: sale.id, description: JSON.stringify({ evidence: overrideEvidence, adjustments: changedPrices }),
+        } });
+      }
 
       // --- Consumo de existencias (POS1.1-E) ---------------------------
       //
@@ -2887,6 +2977,7 @@ export async function checkoutPosSaleAction(input: {
         });
       }
 
+      await accountForPosSale(tx, { userId: auth.userId, role: "CAJERO" }, sale.id);
       return sale;
     });
     revalidatePos();
@@ -2910,10 +3001,8 @@ export async function checkoutPosSaleAction(input: {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      const winner = await getPrisma().posSale.findUnique({
-        where: { idempotencyKey },
-        select: { id: true, saleNumber: true },
-      });
+      const winner = await findSaleReplay(getPrisma(), idempotencyKey, replay);
+      if (winner === false) return { ok: false, error: replayConflict };
       if (winner) {
         return { ok: true, saleId: winner.id, saleNumber: winner.saleNumber };
       }
@@ -2925,7 +3014,7 @@ export async function checkoutPosSaleAction(input: {
     return {
       ok: false,
       error:
-        error instanceof PosCheckoutError
+        error instanceof PosCheckoutError || isFinancialRuleError(error)
           ? error.message
           : "No se pudo registrar la venta.",
       // El código viaja solo si esta acción lo puso. Un fallo de infraestructura

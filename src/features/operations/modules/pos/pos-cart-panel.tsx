@@ -86,6 +86,7 @@ type CartLine = {
   unitPrice: string;
   discount: string;
   tax: string;
+  catalogueTaxRate?: number;
 };
 
 /**
@@ -126,6 +127,16 @@ function linePayload(line: CartLine) {
 /** Para las vistas previas: lo que aún no es número se dibuja como cero. */
 const preview = (value: string) => parseAmount(value) ?? 0;
 
+function catalogueTax(line: CartLine) {
+  if (line.catalogueTaxRate === undefined) return line;
+  const tax = calculatePosLineTotal({
+    quantity: preview(line.quantity),
+    unitPrice: preview(line.unitPrice) * line.catalogueTaxRate / 100,
+    discount: preview(line.discount) * line.catalogueTaxRate / 100,
+  });
+  return { ...line, tax: tax.toFixed(2) };
+}
+
 function formatPosQuantity(value: number) {
   return new Intl.NumberFormat("es-NI", { maximumFractionDigits: 3 }).format(value);
 }
@@ -147,8 +158,12 @@ export function PosCartPanel({
   initialCatalogue,
   initialCatalogueBalances,
   canOperate,
+  cataloguePricing = false,
+  pricingSupervisor = false,
   recentSales,
 }: {
+  cataloguePricing?: boolean;
+  pricingSupervisor?: boolean;
   /** Sucursal de la sesión, o `null` para un rol global. */
   branchCode: string | null;
   /**
@@ -297,6 +312,7 @@ export function PosCartPanel({
     null,
   );
   const [notes, setNotes] = useState("");
+  const [pricingEvidence, setPricingEvidence] = useState("");
   const [lastSale, setLastSale] = useState<string | null>(null);
   // Patch POS2.6. El id permite reimprimir sin volver a buscar la venta.
   const [lastSaleId, setLastSaleId] = useState<string | null>(null);
@@ -509,15 +525,15 @@ export function PosCartPanel({
       if (existing >= 0) {
         const next = [...current];
         const line = next[existing]!;
-        next[existing] = {
+        next[existing] = catalogueTax({
           ...line,
           quantity: String(preview(line.quantity) + 1),
-        };
+        });
         return next;
       }
       return [
         ...current,
-        {
+        catalogueTax({
           productId: product.id,
           sku: product.sku,
           name: product.name,
@@ -526,7 +542,8 @@ export function PosCartPanel({
           unitPrice: String(product.unitPrice),
           discount: "0",
           tax: "0",
-        },
+          catalogueTaxRate: cataloguePricing ? product.defaultTaxRate : undefined,
+        }),
       ];
     });
   }
@@ -534,7 +551,7 @@ export function PosCartPanel({
   function updateLine(productId: string, patch: Partial<CartLine>) {
     setLines((current) =>
       current.map((line) =>
-        line.productId === productId ? { ...line, ...patch } : line,
+        line.productId === productId ? catalogueTax({ ...line, ...patch }) : line,
       ),
     );
   }
@@ -627,6 +644,7 @@ export function PosCartPanel({
         warehouseId: effectiveWarehouse,
         customerId: customer?.id ?? null,
         notes: notes || null,
+        pricingOverrideEvidence: pricingEvidence,
         lines: lines.map((line) => ({
           productId: line.productId,
           // `linePayload` ya se comprobó línea por línea justo arriba.
@@ -664,6 +682,7 @@ export function PosCartPanel({
       setCustomerTerm("");
       setCustomers([]);
       setNotes("");
+      setPricingEvidence("");
       setLastSale(result.saleNumber);
       setLastSaleId(result.saleId);
       // Patch POS4.0 — el mostrador queda listo para el siguiente cliente sin
@@ -1290,7 +1309,7 @@ export function PosCartPanel({
                             </span>
                           ) : null}
                         </div>
-                        <Button
+                        {(!cataloguePricing || pricingSupervisor) && <Button
                           aria-expanded={open}
                           data-testid="pos-line-ajustar"
                           onClick={() =>
@@ -1305,7 +1324,7 @@ export function PosCartPanel({
                         >
                           <SlidersHorizontal aria-hidden className="h-4 w-4" />
                           Ajustar precio
-                        </Button>
+                        </Button>}
                       </div>
 
                       {open ? (
@@ -1335,6 +1354,7 @@ export function PosCartPanel({
                           </Field>
                           <Field error={badTax ? notNumber : undefined} label="Impuesto">
                             <Input
+                              readOnly={cataloguePricing}
                               aria-invalid={badTax || undefined}
                               inputMode="decimal"
                               onChange={(event) =>
@@ -1591,6 +1611,9 @@ export function PosCartPanel({
                     value={notes}
                   />
                 </Field>
+                {pricingSupervisor && <Field label="Motivo del ajuste de precio o descuento">
+                  <Input maxLength={500} value={pricingEvidence} onChange={(event) => setPricingEvidence(event.target.value)} />
+                </Field>}
               </div>
             </div>
           </div>

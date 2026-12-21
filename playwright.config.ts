@@ -46,6 +46,11 @@ export default defineConfig({
     { name: "setup-gerente", testMatch: /auth-gerente\.setup\.ts/ },
     { name: "setup-marketing", testMatch: /auth-marketing\.setup\.ts/ },
     {
+      name: "erp-role-access",
+      testMatch: /erp-role-access\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
       // Contabilidad: gastos y documentos, con la sesión de Contador.
       name: "contabilidad",
       dependencies: ["setup-contador"],

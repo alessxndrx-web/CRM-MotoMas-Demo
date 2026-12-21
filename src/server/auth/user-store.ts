@@ -3,6 +3,7 @@ import {
   getPrisma,
   isDatabaseConfigured,
 } from "@/server/db/prisma";
+import type { Prisma } from "@prisma/client";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import type { UserRoleEnum } from "@/server/auth/roles";
 import {
@@ -18,6 +19,7 @@ export type AuthenticatedUser = {
   role: UserRoleEnum;
   branchCode: string | null;
   isActive: boolean;
+  sessionVersion: number;
 };
 
 export function isDevFallbackEnabled() {
@@ -38,17 +40,20 @@ export function authSourceLabel(): "database" | "dev-fallback" | "disabled" {
 export async function authenticate(
   email: string,
   password: string,
+  db?: Pick<Prisma.TransactionClient, "user">,
 ): Promise<AuthenticatedUser | null> {
   const normalizedEmail = email.trim().toLowerCase();
 
   if (isDatabaseConfigured()) {
-    const prisma = getPrisma();
+    const prisma = db ?? getPrisma();
     const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
       include: { branch: true },
     });
-    if (!user || !user.isActive) return null;
-    if (!verifyPassword(password, user.passwordHash)) return null;
+    // Spend the same password verification work whether the account is usable or absent.
+    const dummyHash = `${"0".repeat(32)}:${"0".repeat(128)}`;
+    const verified = verifyPassword(password, user?.isActive ? user.passwordHash : dummyHash);
+    if (!user?.isActive || !verified) return null;
     return {
       id: user.id,
       name: user.name,
@@ -56,6 +61,7 @@ export async function authenticate(
       role: user.role as UserRoleEnum,
       branchCode: user.branch?.code ?? null,
       isActive: user.isActive,
+      sessionVersion: user.sessionVersion,
     };
   }
 
@@ -82,6 +88,7 @@ export async function listUsers(options?: {
       role: user.role as UserRoleEnum,
       branchCode: user.branch?.code ?? null,
       isActive: user.isActive,
+      sessionVersion: user.sessionVersion,
     }));
     if (options?.branchCode) {
       return mapped.filter((user) => user.branchCode === options.branchCode);
@@ -186,6 +193,7 @@ export async function createUser(
         role: created.role as UserRoleEnum,
         branchCode: created.branch?.code ?? null,
         isActive: created.isActive,
+        sessionVersion: created.sessionVersion,
       },
     };
   } catch (error) {

@@ -1,4 +1,4 @@
-import { desiredBranches } from "@/data/operations/leads";
+import { desiredBranches } from "@/shared/operations-branches";
 import { userRoleEnums, type UserRoleEnum } from "@/server/auth/roles";
 import type { SessionPayload } from "@/server/auth/session";
 

@@ -53,6 +53,13 @@ export const postingSourceTypes = [
    * exist once, so a period cannot be settled twice by accident.
    */
   "VAT_SETTLEMENT",
+  "MOTO_SALE",
+  "MOTO_SALE_COST",
+  "POS_SALE",
+  "POS_RETURN",
+  "POS_RECEIPT",
+  "POS_PURCHASE_RETURN",
+  "POS_SHIFT_CLOSE",
 ] as const;
 
 export type PostingSourceType = (typeof postingSourceTypes)[number];
@@ -125,7 +132,7 @@ export function postingIdempotencyKey(request: {
  */
 export type PostingComponentAmount = {
   component: PostingComponentValue;
-  amount: number;
+  amount: number | string;
   concept?: string | null;
 };
 

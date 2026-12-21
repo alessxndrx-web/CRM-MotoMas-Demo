@@ -78,7 +78,7 @@ export type FinancialTransactionOptions<T> = {
   run: (ctx: FinancialTransactionContext) => Promise<T>;
 };
 
-function buildContext(
+export function financialTransactionContext(
   tx: Prisma.TransactionClient,
   actor: FinancialTransactionActor,
 ): FinancialTransactionContext {
@@ -113,7 +113,7 @@ export async function runFinancialTransaction<T>(
 
   try {
     const data = await getPrisma().$transaction(
-      (tx) => options.run(buildContext(tx, options.actor)),
+      (tx) => options.run(financialTransactionContext(tx, options.actor)),
       {
         ...(options.timeoutMs === undefined
           ? {}

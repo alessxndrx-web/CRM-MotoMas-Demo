@@ -40,6 +40,7 @@ import { readSales } from "@/features/operations/services/sales-service";
 import { readDemoSession, subscribeToDemoSession } from "@/features/operations/services/session-service";
 import type { DemoSession } from "@/features/operations/types";
 
+/** @deprecated Modo de recuperación. La ruta operativa usa ReportsDbPanel. */
 export function ReportsPanel() {
   const [session, setSession] = useState<DemoSession | null>(null);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);

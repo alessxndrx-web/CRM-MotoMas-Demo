@@ -6,6 +6,11 @@ import {
   liveTransfer,
   transferable,
 } from "@/server/operations/unit-lock";
+import { addMovement } from "@/server/operations/use-cases/unit-movement";
+import { deliverSaleInTransaction } from "@/server/operations/use-cases/deliver-sale";
+import { confirmSaleTerms, processMotorcycleSaleFinance, type SaleFinancialInput } from "@/server/operations/use-cases/sale-finance";
+import { autoPostingMode } from "@/server/finance/automation/mode";
+import { isFinancialRuleError } from "@/server/finance/errors";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -73,35 +78,6 @@ function generateCode(prefix: string): string {
     .slice(0, 8)
     .toUpperCase();
   return `${prefix}-${date}-${suffix}`;
-}
-
-type MovementInput = {
-  unitId: string;
-  branchId: string;
-  type:
-    | "RESERVA"
-    | "VENTA"
-    | "ENTREGA"
-    | "TRASLADO_SALIDA"
-    | "TRASLADO_ENTRADA"
-    | "AJUSTE";
-  reason: string;
-  notes: string | null;
-  userId: string;
-};
-
-async function addMovement(tx: Prisma.TransactionClient, input: MovementInput) {
-  await tx.inventoryMovement.create({
-    data: {
-      motorcycleUnitId: input.unitId,
-      branchId: input.branchId,
-      type: input.type,
-      reason: input.reason,
-      notes: input.notes,
-      createdByUserId: input.userId,
-      date: new Date(),
-    },
-  });
 }
 
 /**
@@ -891,6 +867,7 @@ export async function createSale(input: {
   customerFileId?: string | null;
   reservationId?: string | null;
   notes?: string | null;
+  financialTerms?: SaleFinancialInput;
 }): Promise<CreateSaleResult> {
   if (!isDatabaseConfigured()) return { ok: false, error: DB_REQUIRED };
 
@@ -915,6 +892,11 @@ export async function createSale(input: {
     return { ok: false, error: "Selecciona una unidad." };
   if (!isSaleTypeValue(input.type)) {
     return { ok: false, error: "Tipo de venta no válido." };
+  }
+  const mode = autoPostingMode();
+  const financialTerms = input.financialTerms;
+  if (mode !== "off" && !financialTerms) {
+    return { ok: false, error: "Confirma las condiciones financieras para reportar la venta." };
   }
 
   const actorBranch = sessionBranchCode(session.branchId);
@@ -1026,7 +1008,6 @@ export async function createSale(input: {
     }
 
     const saleNumber = generateCode("VEN");
-
     const created = await prisma.$transaction(async (tx) => {
       if (!(await commercialUnitFree(tx, unit))) return null;
       const sale = await tx.sale.create({
@@ -1067,6 +1048,10 @@ export async function createSale(input: {
           },
         });
       }
+      if (mode !== "off" && financialTerms) {
+        await confirmSaleTerms(tx, sale, financialTerms);
+        await processMotorcycleSaleFinance(tx, { userId: session.uid, role: session.roleEnum }, mode, sale.id, "CAPTURE");
+      }
       return sale;
     });
     if (!created)
@@ -1078,8 +1063,8 @@ export async function createSale(input: {
     revalidatePath("/panel/ventas");
     revalidatePath("/panel/reservas");
     return { ok: true, saleId: created.id, saleNumber };
-  } catch {
-    return { ok: false, error: "No se pudo registrar la venta." };
+  } catch (error) {
+    return { ok: false, error: isFinancialRuleError(error) ? error.message : "No se pudo registrar la venta." };
   }
 }
 
@@ -1118,28 +1103,23 @@ export async function markSaleDelivered(input: {
       };
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.sale.update({
-        where: { id: sale.id },
-        data: { status: "ENTREGADA", deliveredAt: new Date() },
-      });
-      await tx.motorcycleUnit.update({
-        where: { id: sale.motorcycleUnitId },
-        data: { status: "DELIVERED" },
-      });
-      await addMovement(tx, {
-        unitId: sale.motorcycleUnitId,
-        branchId: sale.branchId,
-        type: "ENTREGA",
-        reason: `Entrega ${sale.saleNumber}`,
-        notes: null,
-        userId: session.uid,
-      });
+    const mode = autoPostingMode();
+    const delivered = await prisma.$transaction(async (tx) => {
+      const moved = await deliverSaleInTransaction(tx, sale, session.uid);
+      if (moved) {
+        const configured = mode !== "off" || Boolean(await tx.motorcycleSaleFinance.findUnique({
+          where: { saleId: sale.id }, select: { saleId: true },
+        }));
+        if (configured) {
+          await processMotorcycleSaleFinance(tx, { userId: session.uid, role: session.roleEnum },
+            mode === "off" ? "deferred" : mode, sale.id, "RECOGNITION");
+        }
+      }
+      return moved;
     });
-
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "No se pudo marcar la venta como entregada." };
+    return delivered ? { ok: true } : { ok: false, error: "Solo puedes entregar una venta completada." };
+  } catch (error) {
+    return { ok: false, error: isFinancialRuleError(error) ? error.message : "No se pudo marcar la venta como entregada." };
   }
 }
 

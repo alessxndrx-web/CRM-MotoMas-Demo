@@ -9,8 +9,8 @@ export const SHOW_TECHNICAL_LABELS =
 
 /**
  * Recovery-only switch for the operational panels that still read/write the
- * legacy browser stores. Migrated routes hide them when PostgreSQL is
- * available; setting this flag explicitly restores them for technical work.
+ * legacy browser stores. Production requires this flag even if the database
+ * is absent. Development can still run the offline demo.
  */
 export const ENABLE_LEGACY_OPERATIONAL_PANELS =
   process.env.NEXT_PUBLIC_ENABLE_LEGACY_OPERATIONAL_PANELS === "true";
@@ -27,5 +27,6 @@ export function shouldShowLegacyOperationalPanel({
   fallbackAllowed?: boolean;
 }) {
   if (!fallbackAllowed) return false;
-  return ENABLE_LEGACY_OPERATIONAL_PANELS || !dbAvailable;
+  return ENABLE_LEGACY_OPERATIONAL_PANELS ||
+    (process.env.NODE_ENV !== "production" && !dbAvailable);
 }

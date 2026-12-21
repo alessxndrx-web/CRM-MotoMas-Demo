@@ -1,8 +1,8 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
-import { getDefaultRouteForSession } from "@/data/operations/users";
+import { getDefaultRouteForSession } from "@/shared/operations-home";
 import type { DemoSession } from "@/features/operations/types";
 import { toDemoSession } from "@/server/auth/roles";
 import {
@@ -11,6 +11,7 @@ import {
   createSessionToken,
 } from "@/server/auth/session";
 import { authenticate } from "@/server/auth/user-store";
+import { authenticateWithThrottle, isLoginThrottleEnabled, trustedLoginIp } from "@/server/auth/login-throttle";
 
 export type LoginResult =
   | { ok: true; session: DemoSession; redirectTo: string }
@@ -20,16 +21,24 @@ export async function loginAction(input: {
   email: string;
   password: string;
 }): Promise<LoginResult> {
-  const email = (input.email ?? "").trim();
-  const password = input.password ?? "";
+  const email = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
+  const password = typeof input?.password === "string" ? input.password : "";
 
   if (!email || !password) {
     return { ok: false, error: "Ingresa tu correo y contraseña." };
   }
+  if (email.length > 254 || password.length > 1024) {
+    return { ok: false, error: "Correo o contraseña incorrectos." };
+  }
 
   let user;
   try {
-    user = await authenticate(email, password);
+    if (isLoginThrottleEnabled()) {
+      const ip = trustedLoginIp(await headers());
+      user = await authenticateWithThrottle(email, password, ip);
+    } else {
+      user = await authenticate(email, password);
+    }
   } catch {
     return {
       ok: false,
@@ -57,6 +66,7 @@ export async function loginAction(input: {
     roleEnum: user.role,
     branchId: session.branchId,
     branchName: session.branchName,
+    sessionVersion: user.sessionVersion,
   });
 
   const store = await cookies();

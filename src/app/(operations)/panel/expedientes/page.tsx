@@ -14,16 +14,19 @@ import {
   canAssignLeads,
   canOperateCrm,
   canOperateExpedientes,
+  canManageReservations,
+  canManageSales,
   canReviewExpedienteDocuments,
   getCrmScopeForUser,
   getExpedienteScopeForUser,
+  getOperationsScopeForUser,
   isGlobalScopeRole,
 } from "@/server/auth/access";
 import { requireAuth } from "@/server/auth/context";
 import { listUsers } from "@/server/auth/user-store";
 import { listActiveBranches } from "@/server/branches/queries";
 import { listCatalogOptions } from "@/server/catalog/queries";
-import { isDatabaseConfigured } from "@/server/db/prisma";
+import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
 import { getCustomerFileDetail, listCustomerFiles, listCustomers, listLeads } from "@/server/crm/queries";
 import { getExpedienteSupport } from "@/server/expedientes/queries";
 
@@ -109,6 +112,21 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
   ) : null;
 
   if (personal && (!detail || !support)) redirect("/panel/clientes");
+  const operationScope = getOperationsScopeForUser(session.roleEnum, session.branchId, session.uid);
+  const operationWhere = operationScope.level === "global" ? {} : {
+    branch: { code: operationScope.branchCode ?? "" },
+    ...(operationScope.level === "personal" ? { sellerId: operationScope.userId } : {}),
+  };
+  const [relatedReservations, relatedSales] = detail ? await Promise.all([
+    canManageReservations(session.roleEnum) ? getPrisma().reservation.findMany({
+      where: { customerFileId: detail.id, ...operationWhere },
+      select: { id: true, reservationNumber: true }, orderBy: { createdAt: "desc" }, take: 10,
+    }) : [],
+    canManageSales(session.roleEnum) ? getPrisma().sale.findMany({
+      where: { customerFileId: detail.id, ...operationWhere },
+      select: { id: true, saleNumber: true }, orderBy: { createdAt: "desc" }, take: 10,
+    }) : [],
+  ]) : [[], []];
   const scopeLabel =
     session.roleEnum === "ADMIN"
       ? "Vista global"
@@ -147,6 +165,10 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
           <div className="sm:col-span-2"><dt className="text-slate-500">Requisitos pendientes de {detail.customer.name}</dt><dd>{support?.creditApplication?.pendingItems ?? "Sin requisitos de crédito registrados"}</dd></div>
         </dl>
         <Link className="inline-block underline" href={`/panel/clientes/${detail.customerId}`}>Abrir ficha completa de {detail.customer.name}</Link>
+        {relatedReservations.length > 0 || relatedSales.length > 0 ? <nav className="flex flex-wrap gap-3 text-sm" aria-label="Operaciones del expediente">
+          {relatedReservations.map((reservation) => <Link key={reservation.id} className="underline" href={`/panel/reservas#reservation-${reservation.id}`}>Reserva {reservation.reservationNumber}</Link>)}
+          {relatedSales.map((sale) => <Link key={sale.id} className="underline" href={`/panel/ventas#sale-${sale.id}`}>Venta {sale.saleNumber}</Link>)}
+        </nav> : null}
         <ServiceRating fileId={detail.id} rating={detail.serviceRating} canRate={["ADMIN","GERENTE","CALL_CENTER"].includes(session.roleEnum)}/>
       </Card> : null}
       {support ? (

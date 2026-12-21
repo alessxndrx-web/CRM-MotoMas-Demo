@@ -23,10 +23,12 @@ export type SupportDashboardDTO = {
 
 const actionLabels: Readonly<Record<string, string>> = {
   USER_CREATED: "Creación de usuario",
+  AUTH_LOGIN_THROTTLED: "Límite temporal de acceso",
 };
 
 const targetLabels: Readonly<Record<string, string>> = {
   User: "Cuenta interna",
+  AuthLogin: "Inicio de sesión",
 };
 
 function safeActionLabel(value: string): string {

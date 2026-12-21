@@ -592,7 +592,7 @@ export async function listCampaignChanges(
   return rows.map((row) => ({
     id: row.id,
     at: row.createdAt.toISOString(),
-    actorName: row.actor.name,
+    actorName: row.actor?.name ?? "Sistema",
     action: row.action,
     description: row.description ?? "",
   }));

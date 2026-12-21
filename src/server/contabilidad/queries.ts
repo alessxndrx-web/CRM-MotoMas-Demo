@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import type { ContabilidadScope } from "@/server/auth/access";
 import {
@@ -20,7 +20,6 @@ import {
   journalEntryStatusLabels,
   payrollStatusLabels,
   vatSettlementStatusLabels,
-  roundAccountingMoney,
   thirdPartyTypeLabels,
   voucherStatusLabels,
   voucherTypeLabels,
@@ -745,8 +744,7 @@ const emptySummary: ContabilidadDashboardSummaryDTO = {
   pendingPostingCount: 0,
   pendingReconciliationCount: 0,
   cancelledDocumentCount: 0,
-  documentTotal: 0,
-  retentionTotal: 0,
+  documentTotalsByCurrency: [],
   journalEntryCount: 0,
   unbalancedDraftEntryCount: 0,
   journalDebitTotal: 0,
@@ -754,10 +752,10 @@ const emptySummary: ContabilidadDashboardSummaryDTO = {
   journalDifference: 0,
   voucherCount: 0,
   expenseCount: 0,
-  expenseTotal: 0,
+  expenseTotalsByCurrency: [],
   pendingExpenseReviewCount: 0,
-  payrollNetTotal: 0,
-  bankBalanceTotal: 0,
+  payrollTotalsByCurrency: [],
+  bankTotalsByCurrency: [],
   pendingReconciliationItems: 0,
   openClosingCount: 0,
   inventoryUnitCostTotal: null,
@@ -808,7 +806,8 @@ export async function getContabilidadDashboardSummary(
       where: { branchId },
       _count: { _all: true },
     }),
-    prisma.accountingDocument.aggregate({
+    prisma.accountingDocument.groupBy({
+      by: ["currency"],
       where: { branchId, status: { not: "ANULADO" } },
       _sum: { total: true, retention1: true, retention2: true },
     }),
@@ -826,12 +825,14 @@ export async function getContabilidadDashboardSummary(
       where: { branchId },
       _count: { _all: true },
     }),
-    prisma.expense.aggregate({ where: { branchId }, _sum: { total: true } }),
-    prisma.payrollRecord.aggregate({
+    prisma.expense.groupBy({ by: ["currency"], where: { branchId }, _sum: { total: true } }),
+    prisma.payrollRecord.groupBy({
+      by: ["currency"],
       where: { branchId },
       _sum: { netPay: true },
     }),
-    prisma.bankAccount.aggregate({
+    prisma.bankAccount.groupBy({
+      by: ["currency"],
       where: { branchId, isActive: true },
       _sum: { balance: true },
     }),
@@ -875,11 +876,10 @@ export async function getContabilidadDashboardSummary(
     pendingPostingCount: documentsFor("REVISADO"),
     pendingReconciliationCount: documentsFor("CONTABILIZADO"),
     cancelledDocumentCount: documentsFor("ANULADO"),
-    documentTotal: decimalToNumber(documentTotals._sum.total),
-    retentionTotal: roundAccountingMoney(
-      decimalToNumber(documentTotals._sum.retention1) +
-        decimalToNumber(documentTotals._sum.retention2),
-    ),
+    documentTotalsByCurrency: documentTotals.map(({ currency, _sum }) => ({
+      currency, total: (_sum.total ?? new Prisma.Decimal(0)).toFixed(2),
+      retentions: new Prisma.Decimal(_sum.retention1 ?? 0).plus(_sum.retention2 ?? 0).toFixed(2),
+    })),
     journalEntryCount: entries.length,
     unbalancedDraftEntryCount,
     journalDebitTotal: calculateJournalDebitTotal(entryLines),
@@ -890,10 +890,16 @@ export async function getContabilidadDashboardSummary(
       (sum, group) => sum + group._count._all,
       0,
     ),
-    expenseTotal: decimalToNumber(expenseTotals._sum.total),
+    expenseTotalsByCurrency: expenseTotals.map(({ currency, _sum }) => ({
+      currency, amount: (_sum.total ?? new Prisma.Decimal(0)).toFixed(2),
+    })),
     pendingExpenseReviewCount: expensesFor("REGISTRADO"),
-    payrollNetTotal: decimalToNumber(payrollTotals._sum.netPay),
-    bankBalanceTotal: decimalToNumber(bankTotals._sum.balance),
+    payrollTotalsByCurrency: payrollTotals.map(({ currency, _sum }) => ({
+      currency, amount: (_sum.netPay ?? new Prisma.Decimal(0)).toFixed(2),
+    })),
+    bankTotalsByCurrency: bankTotals.map(({ currency, _sum }) => ({
+      currency, amount: (_sum.balance ?? new Prisma.Decimal(0)).toFixed(2),
+    })),
     pendingReconciliationItems,
     openClosingCount,
     inventoryUnitCostTotal,

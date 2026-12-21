@@ -696,8 +696,7 @@ export type ContabilidadDashboardSummaryDTO = {
   pendingPostingCount: number;
   pendingReconciliationCount: number;
   cancelledDocumentCount: number;
-  documentTotal: number;
-  retentionTotal: number;
+  documentTotalsByCurrency: { currency: string | null; total: string; retentions: string }[];
   journalEntryCount: number;
   unbalancedDraftEntryCount: number;
   journalDebitTotal: number;
@@ -705,10 +704,10 @@ export type ContabilidadDashboardSummaryDTO = {
   journalDifference: number;
   voucherCount: number;
   expenseCount: number;
-  expenseTotal: number;
+  expenseTotalsByCurrency: { currency: string | null; amount: string }[];
   pendingExpenseReviewCount: number;
-  payrollNetTotal: number;
-  bankBalanceTotal: number;
+  payrollTotalsByCurrency: { currency: string | null; amount: string }[];
+  bankTotalsByCurrency: { currency: string | null; amount: string }[];
   pendingReconciliationItems: number;
   openClosingCount: number;
   /** Only for Admin, Contador and (own branch) Gerente. */
@@ -819,24 +818,7 @@ export function calculateExpenseTotal(input: {
  * unlike every other term here, and it defaults to zero — so every document
  * written before FF2.0-B produces exactly the total it produced before.
  */
-export function calculateAccountingDocumentTotal(input: {
-  subtotal: number;
-  tax?: number;
-  appliedPayment?: number;
-  retention1?: number;
-  retention2?: number;
-}): number {
-  return roundAccountingMoney(
-    Math.max(
-      input.subtotal +
-        (input.tax ?? 0) -
-        (input.appliedPayment ?? 0) -
-        (input.retention1 ?? 0) -
-        (input.retention2 ?? 0),
-      0,
-    ),
-  );
-}
+export { calculateFinancialDocumentTotal as calculateAccountingDocumentTotal } from "@/server/finance/money";
 
 export function calculatePayrollNetPay(input: {
   baseSalary: number;

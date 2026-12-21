@@ -72,18 +72,20 @@ export function validatePostingPlan(plan: PostingPlan): void {
     );
   }
 
-  let total = 0;
+  let hasPositive = false;
   for (const component of plan.components) {
-    const amount = sanitizeFinancialMoney(component.amount);
+    const amount = typeof component.amount === "string"
+      ? (/^\d{1,10}\.\d{2}$/.test(component.amount) ? component.amount : null)
+      : sanitizeFinancialMoney(component.amount);
     if (amount === null) {
       throw new PostingRequestError(
         `El monto del componente ${component.component} no es válido.`,
       );
     }
-    total += amount;
+    if (typeof amount === "string" ? !/^0+\.00$/.test(amount) : amount > 0) hasPositive = true;
   }
 
-  if (total <= 0) {
+  if (!hasPositive) {
     throw new PostingRequestError(
       `El evento ${plan.event} no mueve ningún monto y no debe contabilizarse.`,
     );

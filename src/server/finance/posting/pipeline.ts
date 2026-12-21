@@ -261,6 +261,7 @@ export type PostingReversalResult = {
 export async function runReversalPipeline(
   ctx: FinancialTransactionContext,
   request: PostingReversalRequest,
+  operationalKey?: string,
 ): Promise<PostingReversalResult> {
   const db: PostingDb & PostingValidatorDb = ctx.tx;
 
@@ -272,6 +273,13 @@ export async function runReversalPipeline(
   const record = await findPostingRecordById(db, request.postingRecordId);
   if (!record) {
     throw new PostingRequestError("La contabilización no existe.");
+  }
+  const operation = await ctx.tx.operationalPosting.findUnique({ where: { postingRecordId: record.id }, select: { key: true } });
+  const appliedAdvance = record.sourceType === "CASH_DOCUMENT" && await ctx.tx.operationalPosting.findFirst({
+    where: { status: "POSTED", sourceDetails: { path: ["advances"], array_contains: [record.sourceId] } }, select: { key: true },
+  });
+  if ((operation && operation.key !== operationalKey) || appliedAdvance) {
+    throw new PostingRequestError("La contabilización está vinculada a una operación. Reviértela mediante el flujo de su documento para conservar inventario y saldos.");
   }
 
   const original = await findJournalEntryWithLines(db, record.journalEntryId);

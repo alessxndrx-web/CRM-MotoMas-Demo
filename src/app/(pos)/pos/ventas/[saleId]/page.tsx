@@ -7,6 +7,7 @@ import { PosReprintButton } from "@/features/pos/pos-reprint-button";
 import { PosSaleReturnPanel } from "@/features/pos/pos-sale-return-panel";
 import { PosTerminalHeader } from "@/features/pos/pos-terminal-header";
 import { requirePosSession } from "@/server/pos/auth";
+import { getPrisma } from "@/server/db/prisma";
 import {
   getPosSaleDetail,
   getPosSaleReturnState,
@@ -50,6 +51,9 @@ export default async function PosVentaDetallePage({
     getPosSaleReturnState(sale.id),
     listPosWarehouses({ branchCode: session.branchCode }),
   ]);
+  const trace = await getPrisma().operationalPosting.findMany({ where: {
+    branchId: session.branchId, key: { in: [`POS_SALE:${sale.id}`, ...returnState.returns.map(({ id }) => `POS_RETURN:${id}`)] },
+  }, select: { key: true, status: true, postingRecord: { select: { journalEntry: { select: { entryNumber: true } } } } } });
 
   return (
     <>
@@ -67,6 +71,15 @@ export default async function PosVentaDetallePage({
           eyebrow="Venta"
           title={sale.saleNumber}
         />
+
+        {trace.length > 0 && <Card className="space-y-2 p-5">
+          <h2 className="text-sm font-semibold">Trazabilidad contable</h2>
+          {trace.map((operation) => <p key={operation.key} className="text-sm">
+            {operation.key === `POS_SALE:${sale.id}` ? sale.saleNumber : returnState.returns.find(({ id }) => operation.key === `POS_RETURN:${id}`)?.returnNumber}
+            {operation.postingRecord ? ` · Asiento ${operation.postingRecord.journalEntry.entryNumber}`
+              : operation.status === "PREVIEW" ? " · Vista previa" : " · Contabilización pendiente"}
+          </p>)}
+        </Card>}
 
         <Card className="p-5" data-testid="pos-venta-detalle">
           <div className="flex flex-wrap items-center justify-between gap-3">

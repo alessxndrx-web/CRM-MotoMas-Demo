@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FormSection } from "@/components/ui/form-section";
 import { Input } from "@/components/ui/input";
 import { FinancialAuditTimeline } from "@/features/operations/components/financial-audit-timeline";
+import { DocumentPrintLinks } from "@/features/operations/components/document-print-links";
 import {
   BranchSelect,
   ContaErrorNotice,
@@ -174,6 +175,7 @@ function DocumentRow({
         </div>
         <div className="text-right text-sm font-semibold tabular-nums text-slate-900">
           {formatContaAmount(document.total)}
+          {document.type === "FACTURA" ? <DocumentPrintLinks id={document.id} kind="invoice" label="Factura interna" /> : null}
         </div>
       </div>
 

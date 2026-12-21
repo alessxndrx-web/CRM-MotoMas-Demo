@@ -106,6 +106,7 @@ function SectionTitle({ subtitle, title }: { subtitle: string; title: string }) 
   );
 }
 
+/** @deprecated Modo de recuperación. La ruta operativa usa DashboardDbPanel. */
 export function OperationsDashboard() {
   const [session, setSession] = useState<DemoSession | null>(null);
   const [leads, setLeads] = useState<PublicLead[]>([]);

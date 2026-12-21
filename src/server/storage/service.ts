@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 
-import { getPrisma } from "@/server/db/prisma";
+import type { StorageAdapter } from "@/server/storage/adapter";
+import { createObjectStorageAdapter } from "@/server/storage/object-storage-adapter";
+import { PostgresStorageAdapter } from "@/server/storage/postgres-adapter";
 import {
   MAX_UPLOAD_BYTES,
   isAllowedMimeType,
@@ -8,6 +10,15 @@ import {
   formatBytes,
   type AllowedMimeType,
 } from "@/server/storage/shared";
+
+const postgres = new PostgresStorageAdapter();
+
+function getStorageAdapter(): StorageAdapter {
+  const driver = process.env.STORAGE_ADAPTER || "postgres";
+  if (driver === "postgres") return postgres;
+  if (driver === "object-mirror") return createObjectStorageAdapter(postgres);
+  throw new Error("Adaptador de almacenamiento inválido.");
+}
 
 /**
  * Patch CRM-QA1 — la única puerta por la que un archivo entra al sistema.
@@ -72,7 +83,7 @@ export async function storeUploadedFile(input: {
     };
   }
 
-  let bytes: Uint8Array;
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
@@ -97,42 +108,32 @@ export async function storeUploadedFile(input: {
   }
 
   const checksum = createHash("sha256").update(bytes).digest("hex");
-  const prisma = getPrisma();
+  const adapter = getStorageAdapter();
 
   // El mismo archivo subido dos veces se reutiliza. No es una optimización de
   // espacio: evita que un reintento del usuario (o un doble clic) deje dos filas
   // idénticas que después nadie sabe cuál borrar.
-  const existing = await prisma.storedFile.findFirst({
-    where: {
-      checksumSha256: checksum,
-      branchId: input.branchId,
-      sizeBytes: bytes.length,
-      uploadedById,
-      uploadedByCustomerId,
-    },
-    select: { id: true, expedienteDocument: true, reservationProof: true },
-  });
-  if (existing && !existing.expedienteDocument && !existing.reservationProof) {
-    return { ok: true, storedFileId: existing.id, deduped: true };
+  const identity = {
+    checksumSha256: checksum,
+    branchId: input.branchId,
+    sizeBytes: bytes.length,
+    uploadedById,
+    uploadedByCustomerId,
+  };
+  const existingId = await adapter.findReusableId(identity);
+  if (existingId) {
+    return { ok: true, storedFileId: existingId, deduped: true };
   }
 
-  const created = await prisma.storedFile.create({
-    data: {
-      branchId: input.branchId,
-      // El nombre se conserva sólo para mostrarlo y nombrar la descarga. Nunca
-      // se usa como ruta: no hay ninguna ruta.
-      originalName: sanitizeFileName(file.name),
-      mimeType: declaredType,
-      sizeBytes: bytes.length,
-      checksumSha256: checksum,
-      data: Buffer.from(bytes),
-      uploadedById,
-      uploadedByCustomerId,
-    },
-    select: { id: true },
+  const storedFileId = await adapter.create({
+    ...identity,
+    // El nombre solo se usa para nombrar la descarga, incluso en almacenamiento de objetos.
+    originalName: sanitizeFileName(file.name),
+    mimeType: declaredType,
+    data: bytes,
   });
 
-  return { ok: true, storedFileId: created.id, deduped: false };
+  return { ok: true, storedFileId, deduped: false };
 }
 
 /**
@@ -148,10 +149,7 @@ export async function storeUploadedFile(input: {
 export async function readStoredFileAsDataUri(
   storedFileId: string,
 ): Promise<string | null> {
-  const row = await getPrisma().storedFile.findUnique({
-    where: { id: storedFileId },
-    select: { mimeType: true, data: true },
-  });
+  const row = await getStorageAdapter().read(storedFileId);
   if (!row) return null;
   return `data:${row.mimeType};base64,${Buffer.from(row.data).toString("base64")}`;
 }

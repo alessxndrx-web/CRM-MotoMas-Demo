@@ -12,7 +12,8 @@ import {
   getOperationsScopeForUser,
 } from "@/server/auth/access";
 import { requireAuth } from "@/server/auth/context";
-import { isDatabaseConfigured } from "@/server/db/prisma";
+import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
+import { autoPostingMode } from "@/server/finance/automation/mode";
 import { listCustomers, listCustomerFiles } from "@/server/crm/queries";
 import { getInventoryData } from "@/server/inventory/queries";
 import { listReservations, listSales } from "@/server/operations/queries";
@@ -29,6 +30,10 @@ export default async function SalesPage() {
   let files: Awaited<ReturnType<typeof listCustomerFiles>> = [];
   let units: Awaited<ReturnType<typeof getInventoryData>>["units"] = [];
   let activeReservations: Awaited<ReturnType<typeof listReservations>> = [];
+  const canRegister = canRegisterSales(session.roleEnum);
+  const automation = autoPostingMode() !== "off";
+  let financeOptions: { taxes: { id: string; label: string }[]; payers: { id: string; label: string }[] } | undefined;
+  let financeStates: Record<string, string> = {};
 
   if (dbConfigured && canManage) {
     const scope = getOperationsScopeForUser(
@@ -55,6 +60,29 @@ export default async function SalesPage() {
     activeReservations = reservationsResult.filter(
       (reservation) => reservation.status === "ACTIVA" && !reservation.hasSale,
     );
+    if (sales.length || (automation && canRegister)) {
+      const db = getPrisma();
+      const postings = await db.operationalPosting.findMany({ where: {
+        sourceType: "MOTO_SALE", sourceId: { in: sales.map(({ id }) => id) },
+      }, select: { sourceId: true, status: true } });
+      financeStates = Object.fromEntries(postings.map(({ sourceId, status }) => [sourceId, status]));
+      if (automation && canRegister) {
+        const today = new Date(new Date().toISOString().slice(0, 10));
+        const policy = await db.crmFinancePolicy.findUnique({ where: { id: "main" }, select: { taxRegime: true } });
+        const [taxes, payers] = await Promise.all([
+          db.crmTaxRule.findMany({ where: { effectiveFrom: { lte: today }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: today } }],
+            ...(policy?.taxRegime ? { regime: policy.taxRegime } : {}) },
+            select: { id: true, name: true, rate: true }, orderBy: { name: "asc" } }),
+          db.thirdParty.findMany({ where: { type: "CLIENTE", isActive: true, customerId: null,
+            ...(session.roleEnum === "ADMIN" ? {} : { branch: { code: session.branchId } }) },
+            select: { id: true, name: true, branch: { select: { name: true } } }, orderBy: { name: "asc" } }),
+        ]);
+        financeOptions = {
+          taxes: taxes.map(({ id, name, rate }) => ({ id, label: `${name} (${rate.toString()} %)` })),
+          payers: payers.map(({ id, name, branch }) => ({ id, label: `${name} · ${branch.name}` })),
+        };
+      }
+    }
   }
 
   const scopeLabel =
@@ -74,10 +102,12 @@ export default async function SalesPage() {
         <SalesDbPanel
           activeReservations={activeReservations}
           canManage={canManage}
-          canRegister={canRegisterSales(session.roleEnum)}
+          canRegister={canRegister}
           customers={customers}
           dbConfigured={dbConfigured}
           files={files}
+          financeOptions={financeOptions}
+          financeStates={financeStates}
           sales={sales}
           scopeLabel={scopeLabel}
           units={units}

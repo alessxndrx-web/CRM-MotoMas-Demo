@@ -26,7 +26,9 @@ export type CreateJournalEntryData = {
   accountingDocumentId: string | null;
   notes: string | null;
   createdByUserId: string;
+  postedByUserId?: string;
   postedAt: Date;
+  fiscal?: Pick<JournalEntry, "invoiceNumber" | "customerCode" | "supplier" | "taxId" | "taxBase">;
   /** Set only for a reversing entry; the unique FK of the 4.0S-C2 self-relation. */
   reversalOfId?: string | null;
   lines: Array<{
@@ -46,7 +48,7 @@ export type CreateJournalEntryData = {
  * to clean up.
  */
 export async function createPostedJournalEntry(
-  db: PostingDb,
+  db: Pick<PostingDb, "journalEntry">,
   data: CreateJournalEntryData,
 ): Promise<JournalEntry> {
   return db.journalEntry.create({
@@ -59,9 +61,10 @@ export async function createPostedJournalEntry(
       accountingDocumentId: data.accountingDocumentId,
       notes: data.notes,
       createdByUserId: data.createdByUserId,
-      postedByUserId: data.createdByUserId,
+      postedByUserId: data.postedByUserId ?? data.createdByUserId,
       postedAt: data.postedAt,
       reversalOfId: data.reversalOfId ?? null,
+      ...data.fiscal,
       lines: { create: data.lines },
     },
   });

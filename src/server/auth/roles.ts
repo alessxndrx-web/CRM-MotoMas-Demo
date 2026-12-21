@@ -1,4 +1,4 @@
-import { desiredBranches } from "@/data/operations/leads";
+import { desiredBranches } from "@/shared/operations-branches";
 import type {
   DemoSession,
   OperationBranchId,

@@ -1,5 +1,7 @@
 "use client";
 
+import { DocumentPrintLinks } from "@/features/operations/components/document-print-links";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -66,6 +68,7 @@ export function CustomerDetailPanel({
   canChangeBranch,
   canCreateExpediente,
   canRequestPayment,
+  canViewSaleDetails,
   detail,
   nowIso,
 }: {
@@ -74,6 +77,7 @@ export function CustomerDetailPanel({
   canChangeBranch: boolean;
   canCreateExpediente: boolean;
   canRequestPayment: boolean;
+  canViewSaleDetails: boolean;
   detail: CustomerDetailDTO;
   /** Resuelto en el servidor para que «vencida» no cambie al hidratar. */
   nowIso: string;
@@ -416,6 +420,7 @@ export function CustomerDetailPanel({
                     {reservation.reservationNumber} · {reservation.chassisNumber} ·{" "}
                     {new Date(reservation.reservedAt).toLocaleDateString("es-NI")}
                   </span>
+                    <Link className="text-xs underline" href={`/panel/reservas#reservation-${reservation.id}`}>Ver reserva</Link>
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
                   <Badge tone={reservation.status === "PENDIENTE_PAGO" ? "orange" : "slate"}>
@@ -595,7 +600,11 @@ export function CustomerDetailPanel({
                       {new Date(sale.soldAt).toLocaleDateString("es-NI")}
                     </span>
                   </span>
-                  <Badge tone="green">{sale.statusLabel}</Badge>
+                  <span className="grid gap-1">
+                    <Badge tone="green">{sale.statusLabel}</Badge>
+                    {canViewSaleDetails && <Link className="text-xs underline" href={`/panel/ventas#sale-${sale.id}`}>Ver venta</Link>}
+                    {canViewSaleDetails && sale.statusLabel === "Entregada" && <DocumentPrintLinks id={sale.id} kind="delivery" label="Acta de entrega" />}
+                  </span>
                 </li>
               ))}
             </ul>
