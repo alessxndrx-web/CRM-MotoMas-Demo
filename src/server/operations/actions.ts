@@ -6,6 +6,8 @@ import {
   liveTransfer,
   transferable,
 } from "@/server/operations/unit-lock";
+import { addMovement } from "@/server/operations/use-cases/unit-movement";
+import { deliverSaleInTransaction } from "@/server/operations/use-cases/deliver-sale";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -73,35 +75,6 @@ function generateCode(prefix: string): string {
     .slice(0, 8)
     .toUpperCase();
   return `${prefix}-${date}-${suffix}`;
-}
-
-type MovementInput = {
-  unitId: string;
-  branchId: string;
-  type:
-    | "RESERVA"
-    | "VENTA"
-    | "ENTREGA"
-    | "TRASLADO_SALIDA"
-    | "TRASLADO_ENTRADA"
-    | "AJUSTE";
-  reason: string;
-  notes: string | null;
-  userId: string;
-};
-
-async function addMovement(tx: Prisma.TransactionClient, input: MovementInput) {
-  await tx.inventoryMovement.create({
-    data: {
-      motorcycleUnitId: input.unitId,
-      branchId: input.branchId,
-      type: input.type,
-      reason: input.reason,
-      notes: input.notes,
-      createdByUserId: input.userId,
-      date: new Date(),
-    },
-  });
 }
 
 /**
@@ -1118,26 +1091,8 @@ export async function markSaleDelivered(input: {
       };
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.sale.update({
-        where: { id: sale.id },
-        data: { status: "ENTREGADA", deliveredAt: new Date() },
-      });
-      await tx.motorcycleUnit.update({
-        where: { id: sale.motorcycleUnitId },
-        data: { status: "DELIVERED" },
-      });
-      await addMovement(tx, {
-        unitId: sale.motorcycleUnitId,
-        branchId: sale.branchId,
-        type: "ENTREGA",
-        reason: `Entrega ${sale.saleNumber}`,
-        notes: null,
-        userId: session.uid,
-      });
-    });
-
-    return { ok: true };
+    const delivered = await prisma.$transaction((tx) => deliverSaleInTransaction(tx, sale, session.uid));
+    return delivered ? { ok: true } : { ok: false, error: "Solo puedes entregar una venta completada." };
   } catch {
     return { ok: false, error: "No se pudo marcar la venta como entregada." };
   }

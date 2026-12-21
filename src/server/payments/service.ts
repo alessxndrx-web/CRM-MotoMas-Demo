@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { getPrisma } from "@/server/db/prisma";
+import { recordMotorcycleMovement } from "@/server/inventory/service";
 import {
   getPaymentProvider,
   type ProviderWebhookEvent,
@@ -332,16 +333,14 @@ async function confirmReservationFromPayment(
     where: { id: reservation.motorcycleUnitId },
     data: { status: "RESERVED" },
   });
-  await tx.inventoryMovement.create({
-    data: {
-      motorcycleUnitId: reservation.motorcycleUnitId,
-      branchId: reservation.branchId,
-      type: "RESERVA",
-      reason: `Reserva ${reservation.reservationNumber} confirmada por pago en línea`,
-      notes: null,
-      createdByUserId: reservation.sellerId,
-      date: new Date(),
-    },
+  await recordMotorcycleMovement(tx, {
+    motorcycleUnitId: reservation.motorcycleUnitId,
+    branchId: reservation.branchId,
+    type: "RESERVA",
+    reason: `Reserva ${reservation.reservationNumber} confirmada por pago en línea`,
+    notes: null,
+    createdByUserId: reservation.sellerId,
+    date: new Date(),
   });
   await notify(tx, {
     customerId: reservation.customerId,

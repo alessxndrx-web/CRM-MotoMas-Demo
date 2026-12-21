@@ -1,6 +1,6 @@
 "use server";
 
-import { commercialUnitFree } from "@/server/operations/unit-lock";
+import { commercialUnitFree, recordMotorcycleMovement } from "@/server/inventory/service";
 import { revalidatePath } from "next/cache";
 
 import {
@@ -134,16 +134,14 @@ export async function registerIngress(
           status: "AVAILABLE",
         },
       });
-      await tx.inventoryMovement.create({
-        data: {
-          motorcycleUnitId: unit.id,
-          branchId: branch.id,
-          type: "INGRESO",
-          reason: "Ingreso de unidad al inventario",
-          notes: input.notes.trim() || null,
-          createdByUserId: session.uid,
-          date: entryDate,
-        },
+      await recordMotorcycleMovement(tx, {
+        motorcycleUnitId: unit.id,
+        branchId: branch.id,
+        type: "INGRESO",
+        reason: "Ingreso de unidad al inventario",
+        notes: input.notes.trim() || null,
+        createdByUserId: session.uid,
+        date: entryDate,
       });
     });
 
@@ -217,16 +215,14 @@ export async function registerEgress(
           exitDate,
         },
       });
-      await tx.inventoryMovement.create({
-        data: {
-          motorcycleUnitId: unit.id,
-          branchId: unit.branchId,
-          type: reasonConfig.movement,
-          reason: `Egreso: ${reasonConfig.label}`,
-          notes: input.notes.trim() || null,
-          createdByUserId: session.uid,
-          date: exitDate,
-        },
+      await recordMotorcycleMovement(tx, {
+        motorcycleUnitId: unit.id,
+        branchId: unit.branchId,
+        type: reasonConfig.movement,
+        reason: `Egreso: ${reasonConfig.label}`,
+        notes: input.notes.trim() || null,
+        createdByUserId: session.uid,
+        date: exitDate,
       });
       return true;
     });

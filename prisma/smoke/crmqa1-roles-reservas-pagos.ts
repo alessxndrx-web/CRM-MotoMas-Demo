@@ -47,6 +47,7 @@ import { createActivityAction } from "@/server/expedientes/actions";
 import {
   createReservation,
   createSale,
+  markSaleDelivered,
   reviewReservationPaymentProof,
   uploadReservationPaymentProof,
 } from "@/server/operations/actions";
@@ -233,6 +234,16 @@ async function main() {
     leaderSale.ok,
     leaderSale.ok ? "" : leaderSale.error,
   );
+  if (leaderSale.ok) {
+    const deliveries = await Promise.all([
+      markSaleDelivered({ saleId: leaderSale.saleId }),
+      markSaleDelivered({ saleId: leaderSale.saleId }),
+    ]);
+    check("dos entregas simultáneas confirman una sola vez", deliveries.filter(({ ok }) => ok).length === 1);
+    const unit = await prisma.motorcycleUnit.findUniqueOrThrow({ where: { id: ctx.unitIds[0] } });
+    const movements = await prisma.inventoryMovement.count({ where: { motorcycleUnitId: unit.id, type: "ENTREGA" } });
+    check("la entrega registra un solo movimiento y conserva la unidad entregada", movements === 1 && unit.status === "DELIVERED");
+  }
 
   // --- 3-5. Leads y actividades del vendedor -----------------------------
   await signInAs("VENDEDOR", ctx.sellerId, BRANCH_CODE);
