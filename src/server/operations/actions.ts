@@ -8,6 +8,9 @@ import {
 } from "@/server/operations/unit-lock";
 import { addMovement } from "@/server/operations/use-cases/unit-movement";
 import { deliverSaleInTransaction } from "@/server/operations/use-cases/deliver-sale";
+import { confirmSaleTerms, processMotorcycleSaleFinance, type SaleFinancialInput } from "@/server/operations/use-cases/sale-finance";
+import { autoPostingMode } from "@/server/finance/automation/mode";
+import { isFinancialRuleError } from "@/server/finance/errors";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -864,6 +867,7 @@ export async function createSale(input: {
   customerFileId?: string | null;
   reservationId?: string | null;
   notes?: string | null;
+  financialTerms?: SaleFinancialInput;
 }): Promise<CreateSaleResult> {
   if (!isDatabaseConfigured()) return { ok: false, error: DB_REQUIRED };
 
@@ -999,6 +1003,7 @@ export async function createSale(input: {
     }
 
     const saleNumber = generateCode("VEN");
+    const mode = autoPostingMode();
 
     const created = await prisma.$transaction(async (tx) => {
       if (!(await commercialUnitFree(tx, unit))) return null;
@@ -1040,6 +1045,10 @@ export async function createSale(input: {
           },
         });
       }
+      if (mode !== "off") {
+        if (input.financialTerms) await confirmSaleTerms(tx, sale, input.financialTerms);
+        await processMotorcycleSaleFinance(tx, { userId: session.uid, role: session.roleEnum }, mode, sale.id, "CAPTURE");
+      }
       return sale;
     });
     if (!created)
@@ -1051,8 +1060,8 @@ export async function createSale(input: {
     revalidatePath("/panel/ventas");
     revalidatePath("/panel/reservas");
     return { ok: true, saleId: created.id, saleNumber };
-  } catch {
-    return { ok: false, error: "No se pudo registrar la venta." };
+  } catch (error) {
+    return { ok: false, error: isFinancialRuleError(error) ? error.message : "No se pudo registrar la venta." };
   }
 }
 
@@ -1091,10 +1100,17 @@ export async function markSaleDelivered(input: {
       };
     }
 
-    const delivered = await prisma.$transaction((tx) => deliverSaleInTransaction(tx, sale, session.uid));
+    const mode = autoPostingMode();
+    const delivered = await prisma.$transaction(async (tx) => {
+      const moved = await deliverSaleInTransaction(tx, sale, session.uid);
+      if (moved && mode !== "off") {
+        await processMotorcycleSaleFinance(tx, { userId: session.uid, role: session.roleEnum }, mode, sale.id, "RECOGNITION");
+      }
+      return moved;
+    });
     return delivered ? { ok: true } : { ok: false, error: "Solo puedes entregar una venta completada." };
-  } catch {
-    return { ok: false, error: "No se pudo marcar la venta como entregada." };
+  } catch (error) {
+    return { ok: false, error: isFinancialRuleError(error) ? error.message : "No se pudo marcar la venta como entregada." };
   }
 }
 

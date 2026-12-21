@@ -587,6 +587,20 @@ export async function registerReceivablePayment(
       }
       if (!partyName) return ctx.fail(NO_PARTY);
 
+      const cashPaymentId = input.cashPaymentId?.trim() || null;
+      if (cashPaymentId) {
+        const cashPayment = await ctx.tx.cashPayment.findUnique({ where: { id: cashPaymentId }, select: {
+          document: { select: { id: true, saleId: true } },
+        } });
+        if (cashPayment?.document.saleId) {
+          await ctx.tx.$queryRaw`SELECT id FROM sales WHERE id = ${cashPayment.document.saleId} FOR UPDATE`;
+          const alreadyApplied = await ctx.tx.operationalPosting.findFirst({ where: {
+            status: "POSTED", sourceDetails: { path: ["advances"], array_contains: [cashPayment.document.id] },
+          }, select: { key: true } });
+          if (alreadyApplied) return ctx.fail("El recibo ya está aplicado como anticipo en la factura de la venta.");
+        }
+      }
+
       const payment = await createPayment(ctx.tx, {
         branchId,
         customerId,
@@ -599,7 +613,7 @@ export async function registerReceivablePayment(
         bank: sanitizeFinancialText(input.bank, 120),
         reference: sanitizeFinancialText(input.reference, 120),
         receivedAt,
-        cashPaymentId: input.cashPaymentId?.trim() || null,
+        cashPaymentId,
         cashSessionId: input.cashSessionId?.trim() || null,
         notes: sanitizeFinancialText(input.notes, 500),
         recordedByUserId: auth.actor.userId,

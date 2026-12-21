@@ -53,6 +53,11 @@ export const postingSourceTypes = [
    * exist once, so a period cannot be settled twice by accident.
    */
   "VAT_SETTLEMENT",
+  "MOTO_SALE",
+  "POS_SALE",
+  "POS_RETURN",
+  "POS_RECEIPT",
+  "POS_SHIFT_CLOSE",
 ] as const;
 
 export type PostingSourceType = (typeof postingSourceTypes)[number];

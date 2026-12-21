@@ -11,6 +11,8 @@ import {
 import { requireAuth } from "@/server/auth/context";
 import { getCurrentPosSession } from "@/server/pos/auth";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
+import { isFinancialRuleError } from "@/server/finance/errors";
+import { accountForPosReceipt, accountForPosSale } from "@/server/pos/use-cases/accounting";
 import {
   listPosInventory,
   searchPosCustomers,
@@ -744,6 +746,7 @@ const PURCHASE_NO_ITEMS = "La orden de compra necesita al menos una línea.";
 async function recordPurchaseEvent(
   tx: Prisma.TransactionClient,
   input: {
+    id?: string;
     orderId: string;
     type: Prisma.PosPurchaseOrderEventCreateInput["type"];
     actorId: string;
@@ -754,6 +757,7 @@ async function recordPurchaseEvent(
 ): Promise<void> {
   await tx.posPurchaseOrderEvent.create({
     data: {
+      id: input.id,
       orderId: input.orderId,
       type: input.type,
       actorId: input.actorId,
@@ -1419,6 +1423,7 @@ export async function receivePosPurchaseOrderAction(input: {
   warehouseId: string;
   lines: Array<{ itemId: string; quantity: number }>;
   notes?: string | null;
+  receiptId?: string;
 }): Promise<
   | {
       ok: true;
@@ -1429,6 +1434,10 @@ export async function receivePosPurchaseOrderAction(input: {
 > {
   const auth = await authorizePurchasing();
   if (!auth.ok) return auth;
+  const receiptId = input.receiptId ?? crypto.randomUUID();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receiptId)) {
+    return { ok: false, error: "Identificador de recepción inválido." };
+  }
 
   if (!input.lines.length) {
     return { ok: false, error: "La recepción necesita al menos una línea." };
@@ -1470,6 +1479,16 @@ export async function receivePosPurchaseOrderAction(input: {
       });
       if (!order) throw new PosPurchaseError(PURCHASE_NOT_FOUND);
 
+      if (!canAccessBranch(auth.role, auth.branchId, order.branch.code)) {
+        throw new PosPurchaseError("No puedes recibir órdenes de esa sucursal.");
+      }
+      const priorReceipt = await tx.posPurchaseOrderEvent.findFirst({ where: {
+        id: receiptId, orderId: order.id, type: { in: ["RECEPCION_TOTAL", "RECEPCION_PARCIAL"] },
+      } });
+      if (priorReceipt) return { status: order.status, received: order.items.map((item) => ({
+        itemId: item.id, receivedQuantity: item.receivedQuantity.toNumber(), pending: item.quantity.minus(item.receivedQuantity).toNumber(),
+      })) };
+
       if (order.status === "ANULADA") {
         throw new PosPurchaseError("Una orden anulada no puede recibirse.");
       }
@@ -1478,9 +1497,6 @@ export async function receivePosPurchaseOrderAction(input: {
       }
       if (order.status === "RECIBIDA") {
         throw new PosPurchaseError("Esta orden ya se recibió por completo.");
-      }
-      if (!canAccessBranch(auth.role, auth.branchId, order.branch.code)) {
-        throw new PosPurchaseError("No puedes recibir órdenes de esa sucursal.");
       }
       if (!order.supplier.isActive) {
         throw new PosPurchaseError("El proveedor está inactivo.");
@@ -1573,8 +1589,9 @@ export async function receivePosPurchaseOrderAction(input: {
       // tipo de la operación: si **esta** recepción cerró la orden es un hecho
       // del momento que una devolución posterior volvería irrecuperable.
       const receiptType = complete ? "RECEPCION_TOTAL" : "RECEPCION_PARCIAL";
-      for (const line of ordered) {
+      for (const [index, line] of ordered.entries()) {
         await recordPurchaseEvent(tx, {
+          id: index === 0 ? receiptId : undefined,
           orderId: order.id,
           type: receiptType,
           actorId: auth.userId,
@@ -1583,6 +1600,17 @@ export async function receivePosPurchaseOrderAction(input: {
           reason: notes,
         });
       }
+
+      const value = ordered.reduce((sum, { item, quantity }) => {
+        const preceding = item.receivedQuantity;
+        const cumulative = preceding.plus(new Prisma.Decimal(quantity.toFixed(3)));
+        const prorate = (base: Prisma.Decimal) => base.times(cumulative).div(item.quantity).toDecimalPlaces(2)
+          .minus(base.times(preceding).div(item.quantity).toDecimalPlaces(2));
+        return { subtotal: sum.subtotal.plus(prorate(item.total.minus(item.tax))), tax: sum.tax.plus(prorate(item.tax)) };
+      }, { subtotal: new Prisma.Decimal(0), tax: new Prisma.Decimal(0) });
+      await accountForPosReceipt(tx, { userId: auth.userId, role: auth.role }, {
+        id: receiptId, branchId: order.branchId, number: order.orderNumber, receivedAt: new Date(), ...value,
+      });
 
       return {
         status: nextStatus,
@@ -1602,7 +1630,7 @@ export async function receivePosPurchaseOrderAction(input: {
     return {
       ok: false,
       error:
-        error instanceof PosPurchaseError || error instanceof PosInventoryError
+        error instanceof PosPurchaseError || error instanceof PosInventoryError || isFinancialRuleError(error)
           ? error.message
           : "No se pudo registrar la recepción.",
     };
@@ -2887,6 +2915,7 @@ export async function checkoutPosSaleAction(input: {
         });
       }
 
+      await accountForPosSale(tx, { userId: auth.userId, role: "CAJERO" }, sale.id);
       return sale;
     });
     revalidatePos();
@@ -2925,7 +2954,7 @@ export async function checkoutPosSaleAction(input: {
     return {
       ok: false,
       error:
-        error instanceof PosCheckoutError
+        error instanceof PosCheckoutError || isFinancialRuleError(error)
           ? error.message
           : "No se pudo registrar la venta.",
       // El código viaja solo si esta acción lo puso. Un fallo de infraestructura

@@ -6,25 +6,17 @@ import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/server/auth/context";
 import { canAccessBranch, canReviewCaja } from "@/server/auth/access";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
+import { isFinancialRuleError } from "@/server/finance/errors";
 import { getCurrentPosSession } from "@/server/pos/auth";
 import { derivePosCashTotals } from "@/server/pos/cash";
 import { roundPosMoney } from "@/server/pos/shared";
+import { accountForPosShiftClose } from "@/server/pos/use-cases/accounting";
 
 /**
  * Patch CB4-B — las escrituras del cajón del mostrador.
  *
- * ## Qué NO hace
- *
- * **No contabiliza.** El POS es operativo y no emite asientos ni documentos de
- * caja (contrato de POS1.0-A, comprobado por
- * `e2e/pos-sale.spec.ts` → «cobrar no crea asientos…»). Un retiro de caja aquí
- * es un hecho del mostrador con motivo y autor, no una transacción contable.
- * El día que el mostrador contabilice, estos movimientos son el primer
- * candidato — y por eso guardan todo lo que un asiento pediría.
- *
- * **No toca el cobro.** `checkoutPosSaleAction` sigue exactamente igual: no
- * exige turno, no escribe turno y no sabe que existe. Decidir si una venta
- * requiere turno abierto es **D3**, y sigue diferida.
+ * El arqueo congela sus propios totales. Si la automatización está habilitada,
+ * la diferencia del cierre se envía al motor en esa misma transacción.
  *
  * ## Autorización
  *
@@ -328,6 +320,9 @@ export async function closePosCashShiftAction(input: {
         },
       });
       if (written.count !== 1) throw new PosCashError(SHIFT_CLOSED);
+      await accountForPosShiftClose(tx, { userId: auth.userId, role: "CAJERO" }, {
+        id: shift.id, branchId: shift.branchId, closedAt, difference,
+      });
 
       return {
         expectedCash: totals.expectedCash,
@@ -338,7 +333,7 @@ export async function closePosCashShiftAction(input: {
     revalidateCash();
     return { ok: true, ...result };
   } catch (error) {
-    if (error instanceof PosCashError) {
+    if (error instanceof PosCashError || isFinancialRuleError(error)) {
       return { ok: false, error: error.message };
     }
     return { ok: false, error: "No se pudo cerrar el turno." };

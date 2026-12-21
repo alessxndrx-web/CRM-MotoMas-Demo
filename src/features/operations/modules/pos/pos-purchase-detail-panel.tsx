@@ -2,7 +2,7 @@
 
 import { Ban, Check, PackageCheck, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -96,12 +96,13 @@ export function PosPurchaseDetailPanel({
   const [reason, setReason] = useState("");
   const [receiveDraft, setReceiveDraft] = useState<LineDraft>({});
   const [returnDraft, setReturnDraft] = useState<LineDraft>({});
+  const receipt = useRef<{ id: string; signature: string } | null>(null);
 
   function run(operation: () => Promise<{ ok: boolean; error?: string }>) {
     setError(null);
     setNotice(null);
     startTransition(async () => {
-      const result = await operation();
+      const result = await operation().catch(() => ({ ok: false, error: "No se recibió la confirmación. Puedes reintentar la operación." }));
       if (!result.ok) {
         setError(result.error ?? "No se pudo completar la operación.");
         return;
@@ -110,6 +111,7 @@ export function PosPurchaseDetailPanel({
       setReason("");
       setReceiveDraft({});
       setReturnDraft({});
+      receipt.current = null;
       setNotice("Operación registrada.");
       router.refresh();
     });
@@ -438,15 +440,15 @@ export function PosPurchaseDetailPanel({
           <div className="mt-4">
             <Button
               disabled={pending || !warehouseId}
-              onClick={() =>
-                run(() =>
-                  receivePosPurchaseOrderAction({
-                    orderId: order.id,
-                    warehouseId,
-                    lines: collect(receiveDraft),
-                  }),
-                )
-              }
+              onClick={() => {
+                const input = { orderId: order.id, warehouseId, lines: collect(receiveDraft) };
+                const signature = JSON.stringify(input);
+                if (receipt.current?.signature !== signature) {
+                  receipt.current = { id: crypto.randomUUID(), signature };
+                }
+                const receiptId = receipt.current.id;
+                run(() => receivePosPurchaseOrderAction({ ...input, receiptId }));
+              }}
               size="sm"
             >
               Confirmar recepción

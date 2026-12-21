@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Notice } from "@/components/ui/feedback";
+import { DocumentPrintLinks } from "@/features/operations/components/document-print-links";
 import {
   PrimarySectionBadge,
   PrimarySectionDescription,
@@ -23,6 +24,11 @@ import {
 import type { ReservationDTO } from "@/server/operations/shared";
 import type { CustomerDTO, CustomerFileDTO } from "@/server/crm/shared";
 import type { InventoryUnitDTO } from "@/server/inventory/shared";
+
+const financeStateLabels: Record<string, string> = {
+  PREVIEW: "Vista previa contable", PENDING_POSTING: "Contabilización pendiente",
+  POSTED: "Contabilizada", LINKED_POSTING: "Vinculada a Caja", NO_MOVEMENT: "Sin asiento",
+};
 
 /**
  * Database-backed sales section for `/panel/ventas`. Additive to the existing
@@ -48,6 +54,8 @@ export function SalesDbPanel({
   customers,
   dbConfigured,
   files,
+  financeOptions,
+  financeStates,
   sales,
   scopeLabel,
   units,
@@ -59,6 +67,8 @@ export function SalesDbPanel({
   customers: CustomerDTO[];
   dbConfigured: boolean;
   files: CustomerFileDTO[];
+  financeOptions?: { taxes: { id: string; label: string }[]; payers: { id: string; label: string }[] };
+  financeStates: Record<string, string>;
   sales: SaleDTO[];
   scopeLabel: string;
   units: InventoryUnitDTO[];
@@ -117,6 +127,13 @@ export function SalesDbPanel({
         customerFileId,
         reservationId: reservationId || null,
         notes,
+        financialTerms: financeOptions && form.get("financialSubtotal") ? {
+          subtotal: String(form.get("financialSubtotal")),
+          currency: String(form.get("financialCurrency")),
+          taxRuleId: String(form.get("taxRuleId") ?? ""),
+          payerThirdPartyId: String(form.get("payerThirdPartyId") ?? ""),
+          dueDate: String(form.get("financialDueDate") ?? ""),
+        } : undefined,
       });
       if (!result.ok) {
         setError(result.error);
@@ -247,6 +264,31 @@ export function SalesDbPanel({
                     </select>
                   </Field>
 
+                  {financeOptions ? (
+                    <fieldset className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+                      <legend className="px-2 font-semibold">Condiciones financieras confirmadas</legend>
+                      <Field label="Importe antes de IVA">
+                        <input className={selectClass} name="financialSubtotal" type="number" min="0.01" max="9999999999.99" step="0.01" required />
+                      </Field>
+                      <Field label="Moneda">
+                        <select className={selectClass} name="financialCurrency"><option value="NIO">C$ (NIO)</option><option value="USD">US$ (USD)</option></select>
+                      </Field>
+                      <Field label="IVA">
+                        <select className={selectClass} name="taxRuleId"><option value="">Sin impuesto</option>
+                          {financeOptions.taxes.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Pagador contractual">
+                        <select className={selectClass} name="payerThirdPartyId"><option value="">Cliente</option>
+                          {financeOptions.payers.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Vencimiento del crédito">
+                        <input className={selectClass} name="financialDueDate" type="date" />
+                      </Field>
+                    </fieldset>
+                  ) : null}
+
                   <Field label="Notas (opcional)">
                     <textarea
                       className="min-h-[80px] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
@@ -279,13 +321,15 @@ export function SalesDbPanel({
                 return (
                   <div
                     className="grid gap-2 border-b border-slate-100 px-5 py-4 last:border-b-0 lg:grid-cols-[1.2fr_1fr_1fr_1fr_1fr_1fr] lg:items-center"
+                    id={`sale-${sale.id}`}
                     key={sale.id}
                   >
                     <div>
-                      <div className="font-semibold text-slate-900">{sale.customerName}</div>
+                      <a className="font-semibold text-slate-900 underline" href={`/panel/clientes/${sale.customerId}`}>{sale.customerName}</a>
                       <div className="mt-1 text-xs text-slate-500">
-                        {sale.reservationNumber ?? "Sin reserva"}
+                        {sale.reservationId && sale.reservationNumber ? <a className="underline" href={`/panel/reservas#reservation-${sale.reservationId}`}>{sale.reservationNumber}</a> : "Sin reserva"}
                       </div>
+                      {sale.customerFileId ? <a className="text-xs underline" href={`/panel/expedientes?expediente=${sale.customerFileId}`}>Expediente y cotización</a> : null}
                     </div>
                     <div className="text-sm text-slate-500">
                       {sale.unitName}
@@ -295,6 +339,7 @@ export function SalesDbPanel({
                     <div className="text-sm text-slate-500">{sale.typeLabel}</div>
                     <div>
                       <Badge tone={statusTone(sale.status)}>{sale.statusLabel}</Badge>
+                      {financeStates[sale.id] ? <small className="block text-slate-500">{financeStateLabels[financeStates[sale.id]]}</small> : null}
                     </div>
                     <div>
                       {canManage && sale.status === "COMPLETADA" ? (
@@ -306,6 +351,8 @@ export function SalesDbPanel({
                         >
                           Marcar entregada
                         </Button>
+                      ) : sale.status === "ENTREGADA" ? (
+                        <DocumentPrintLinks id={sale.id} kind="delivery" label="Acta de entrega" />
                       ) : (
                         <span className="text-xs text-slate-400">—</span>
                       )}

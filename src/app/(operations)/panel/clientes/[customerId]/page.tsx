@@ -15,6 +15,7 @@ import { requireAuth } from "@/server/auth/context";
 import { listActiveBranches } from "@/server/branches/queries";
 import { getCustomerDetail } from "@/server/crm/queries";
 import { isDatabaseConfigured } from "@/server/db/prisma";
+import { canManageSales } from "@/server/auth/access";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +83,7 @@ export default async function CustomerDetailPage({
         canChangeBranch={canChangeBranch}
         canCreateExpediente={canOperateExpedientes(session.roleEnum)}
         canRequestPayment={canManagePaymentRequests(session.roleEnum)}
+        canViewSaleDetails={canManageSales(session.roleEnum)}
         detail={detail}
         // `now` se resuelve en el servidor para que «vencida» no cambie entre el
         // render del servidor y la hidratación.

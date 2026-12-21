@@ -31,6 +31,7 @@ import {
   reverseCashDocumentPostingInTransaction,
 } from "@/server/caja/posting";
 import { runFinancialTransaction } from "@/server/finance/transaction";
+import { assertMotorcycleInvoiceAvailable } from "@/server/finance/automation/sale-invoice-guard";
 import {
   calculateCashClosingTotals,
   isCashDocumentTypeValue,
@@ -1183,6 +1184,7 @@ export async function issueCashDocumentAction(input: {
         current.status === "BORRADOR",
         "Solo puedes emitir un documento en borrador.",
       );
+      await assertMotorcycleInvoiceAvailable(ctx, current);
       ctx.ensure(
         current.cashSession?.status === "ABIERTO",
         CLOSED_SESSION,

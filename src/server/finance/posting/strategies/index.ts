@@ -18,6 +18,7 @@ import {
 import { expenseStrategy } from "@/server/finance/posting/strategies/expense";
 import { payrollStrategy } from "@/server/finance/posting/strategies/payroll";
 import { vatSettlementStrategy } from "@/server/finance/posting/strategies/vat-settlement";
+import { operationalStrategies } from "@/server/finance/posting/strategies/operational";
 import type { PostingStrategy } from "@/server/finance/posting/strategy";
 
 /**
@@ -57,6 +58,7 @@ ensureRegistered(cashCreditNoteStrategy);
 ensureRegistered(expenseStrategy);
 ensureRegistered(payrollStrategy);
 ensureRegistered(vatSettlementStrategy);
+operationalStrategies.forEach(ensureRegistered);
 
 export {
   accountingVoucherEgresoStrategy,

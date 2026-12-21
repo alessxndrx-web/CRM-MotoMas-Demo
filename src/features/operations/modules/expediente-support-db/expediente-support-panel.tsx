@@ -1,5 +1,7 @@
 "use client";
 
+import { DocumentPrintLinks } from "@/features/operations/components/document-print-links";
+
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -292,6 +294,7 @@ function QuoteSection({
                 </span>
               ) : null}
               <Badge tone={quoteTone(quote.status)}>{quote.statusLabel}</Badge>
+              <DocumentPrintLinks id={customerFileId} kind="quote" label="Cotización" />
             </div>
           ) : null
         }

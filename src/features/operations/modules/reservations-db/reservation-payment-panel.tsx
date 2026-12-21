@@ -1,5 +1,7 @@
 "use client";
 
+import { DocumentPrintLinks } from "@/features/operations/components/document-print-links";
+
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
@@ -221,6 +223,7 @@ export function ReservationPaymentPanel({
         )}
       </div>
 
+      <div className="mt-3"><DocumentPrintLinks id={reservation.id} kind="reservation" label="Comprobante de reserva" /></div>
       {error ? (
         <div className="mt-3">
           <Notice tone="danger">{error}</Notice>

@@ -241,17 +241,19 @@ export function ReservationsDbPanel({
                 return (
                   <div
                     className="border-b border-slate-100 last:border-b-0"
+                    id={`reservation-${reservation.id}`}
                     key={reservation.id}
                   >
                     <div className="grid grid-cols-[1.2fr_1fr_0.9fr_1fr_1fr_auto] items-center gap-3 px-5 py-4">
                       <div className="min-w-0">
-                        <div className="truncate font-semibold text-slate-900">
+                        <a className="block truncate font-semibold text-slate-900 underline" href={`/panel/clientes/${reservation.customerId}`}>
                           {reservation.customerName}
-                        </div>
+                        </a>
                         <div className="mt-1 truncate text-xs text-slate-500">
                           {reservation.reservationNumber} ·{" "}
                           {reservation.fileNumber ?? "Sin expediente"}
                         </div>
+                        {reservation.customerFileId && <a className="text-xs underline" href={`/panel/expedientes?expediente=${reservation.customerFileId}`}>Expediente y cotización</a>}
                       </div>
                       <div className="min-w-0 text-sm text-slate-500">
                         <span className="block truncate">{reservation.unitName}</span>

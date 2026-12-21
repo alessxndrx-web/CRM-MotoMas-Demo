@@ -4,6 +4,8 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
+import { isFinancialRuleError } from "@/server/finance/errors";
+import { accountForPosReturn } from "@/server/pos/use-cases/accounting";
 import {
   applyPosInventoryMovement,
   assertWarehouseBelongsToBranch,
@@ -360,6 +362,7 @@ export async function returnPosSaleAction(input: {
         });
       }
 
+      await accountForPosReturn(tx, { userId: auth.userId, role: "CAJERO" }, created.id);
       return {
         returnId: created.id,
         returnNumber: created.returnNumber,
@@ -400,6 +403,7 @@ export async function returnPosSaleAction(input: {
     if (error instanceof PosReturnError) {
       return { ok: false, error: error.message, code: error.code };
     }
+    if (isFinancialRuleError(error)) return { ok: false, error: error.message };
     // Ningún interno llega al mostrador.
     return { ok: false, error: "No se pudo registrar la devolución." };
   }

@@ -46,6 +46,11 @@ export const accountingEventTypeLabels: Record<
   COMPROBANTE_AJUSTE: "Comprobante de ajuste",
   PLANILLA: "Planilla",
   LIQUIDACION_IVA: "Liquidación de IVA",
+  VENTA_MOTO_ENTREGA: "Motocicletas — Entrega vendida",
+  POS_VENTA: "Repuestos POS — Venta",
+  POS_DEVOLUCION: "Repuestos POS — Devolución",
+  POS_RECEPCION: "Repuestos POS — Recepción de compra",
+  POS_CIERRE: "Repuestos POS — Diferencia de cierre",
 };
 
 export const accountingEventComponentLabels: Record<
@@ -66,6 +71,7 @@ export const accountingEventComponentLabels: Record<
   DIFERENCIA_FALTANTE: "Diferencia — faltante",
   PLANILLA_NETO: "Planilla — neto a pagar",
   PLANILLA_DEDUCCIONES: "Planilla — deducciones",
+  COSTO_VENTA: "Costo de venta",
 };
 
 export const accountMappingSetStatusLabels: Record<
@@ -166,6 +172,11 @@ const eventComponentMatrix: Record<
   // recoverable from the tax authority. It has no gross, no payment and no
   // retention, so `IMPUESTO` alone is the whole fact.
   LIQUIDACION_IVA: ["IMPUESTO"],
+  VENTA_MOTO_ENTREGA: ["SUBTOTAL", "IMPUESTO", "ABONO_APLICADO", "COSTO_VENTA"],
+  POS_VENTA: ["SUBTOTAL", "IMPUESTO", "PAGO_EFECTIVO", "PAGO_TRANSFERENCIA", "PAGO_CHEQUE", "PAGO_TARJETA"],
+  POS_DEVOLUCION: ["SUBTOTAL", "IMPUESTO"],
+  POS_RECEPCION: ["SUBTOTAL", "IMPUESTO"],
+  POS_CIERRE: ["DIFERENCIA_SOBRANTE", "DIFERENCIA_FALTANTE"],
 };
 
 export function componentsForEvent(
