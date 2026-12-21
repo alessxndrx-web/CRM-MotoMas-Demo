@@ -2,7 +2,7 @@ import { getPrisma } from "@/server/db/prisma";
 import { authorizeFinancialFoundation } from "@/server/finance/context";
 import { crmFinanceKinds } from "@/server/finance/crm/shared";
 import { previewCrmPosting } from "@/server/finance/crm/service";
-import { printResponse } from "@/server/finance/print/document";
+import { printResponse, type PrintDocument } from "@/server/finance/print/document";
 import { printOperation } from "@/server/finance/print/operations";
 
 function escape(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!); }
@@ -34,16 +34,25 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const invoice = await db.accountingDocument.findUnique({ where: { id }, include: {
       branch: { select: { name: true } }, sale: { select: { saleNumber: true, financeTerms: true } },
       journalEntries: { where: { status: { in: ["CONTABILIZADO", "CONCILIADO"] }, reversalOfId: null },
-        include: { lines: { orderBy: { position: "asc" }, include: { account: { select: { code: true, name: true } } } } } },
+        include: { postingRecord: { select: { sourceType: true } },
+          lines: { orderBy: { position: "asc" }, include: { account: { select: { code: true, name: true } } } } } },
     } });
     if (invoice?.type !== "FACTURA") return new Response("Documento no encontrado", { status: 404, headers: { "Cache-Control": "no-store" } });
-    const terms = invoice.sale?.financeTerms;
+    const terms = invoice.journalEntries.some((entry) => entry.postingRecord?.sourceType === "MOTO_SALE")
+      ? invoice.sale?.financeTerms
+      : null;
+    const currency = invoice.currency ?? "";
+    const amounts: PrintDocument["fields"] = [["Total", `${(terms?.total ?? invoice.total).toFixed(2)} ${currency}`]];
+    if (terms) {
+      amounts.push(["Anticipo aplicado", `${invoice.appliedPayment.toFixed(2)} ${currency}`],
+        ["Saldo al emitir", `${invoice.total.toFixed(2)} ${currency}`]);
+    }
     return printResponse(request, {
       title: "Factura interna", reference: invoice.documentNumber,
       fields: [["Fecha", invoice.documentDate.toISOString().slice(0, 10)], ["Sucursal", invoice.branch.name],
         ["Tercero", invoice.thirdPartyName], ["Concepto", invoice.concept], ["Estado", invoice.status],
         ["Venta", invoice.sale?.saleNumber ?? "—"], ["Subtotal", invoice.subtotal.toFixed(2)], ["IVA", invoice.tax.toFixed(2)],
-        ["Total", `${invoice.total.toFixed(2)} ${invoice.currency ?? ""}`],
+        ...amounts,
         ["Cambio histórico", terms?.exchangeRate?.toFixed(6) ?? "—"],
         ["Importe funcional", terms?.functionalTotal ? `${terms.functionalTotal.toFixed(2)} ${terms.functionalCurrency}` : "—"]],
       lines: invoice.journalEntries.flatMap((entry) => entry.lines.map((line): [string, string, string, string] => [line.account.code, line.account.name, line.debit.toFixed(2), line.credit.toFixed(2)])),

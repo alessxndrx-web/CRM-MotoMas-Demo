@@ -10,7 +10,7 @@ Aplica `20261221000300_operational_posting` y `20261221000400_operational_postin
 
 El registro confirma precio antes de IVA, moneda, regla fiscal, pagador y vencimiento. El reporte prepara la vista previa. La entrega confirma el movimiento de inventario y reconoce el ingreso, IVA, costo de adquisición por VIN y, si corresponde, la cuenta por cobrar del pagador contractual. Cuando la financiera paga a MotoMas, la cartera queda a nombre del tercero financiero.
 
-Un anticipo de Caja debe estar contabilizado a pasivo, en la moneda funcional, con evidencia de cobro y sin otra aplicación. Una factura previa completamente cobrada y contabilizada puede vincularse. Las facturas anteriores ambiguas quedan pendientes para conciliación. El sistema rechaza la emisión o contabilización duplicada al detectar un asiento operativo vigente. Si falta costo, transición lo registra como incidencia para Contabilidad. Un costo informado después de contabilizar requiere un ajuste revisado.
+Un anticipo de Caja debe estar contabilizado a pasivo, en la moneda funcional, con evidencia de cobro y sin otra aplicación. Si la reserva tiene un pago confirmado, el pago del recibo debe indicar el número de solicitud como referencia y coincidir en importe y moneda. La factura muestra el total, el anticipo aplicado y el saldo al emitir. Una factura previa completamente cobrada y contabilizada puede vincularse. Las facturas anteriores ambiguas quedan pendientes para conciliación. El sistema rechaza la emisión o contabilización duplicada al detectar un asiento operativo vigente. Si falta costo, transición lo registra como incidencia para Contabilidad. Un costo informado después de contabilizar requiere un ajuste revisado.
 
 ## Repuestos POS
 

@@ -31,7 +31,7 @@ import {
   reverseCashDocumentPostingInTransaction,
 } from "@/server/caja/posting";
 import { runFinancialTransaction } from "@/server/finance/transaction";
-import { assertMotorcycleInvoiceAvailable } from "@/server/finance/automation/sale-invoice-guard";
+import { assertMotorcycleAdvanceAvailable, assertMotorcycleInvoiceAvailable } from "@/server/finance/automation/sale-invoice-guard";
 import {
   calculateCashClosingTotals,
   isCashDocumentTypeValue,
@@ -1185,6 +1185,7 @@ export async function issueCashDocumentAction(input: {
         "Solo puedes emitir un documento en borrador.",
       );
       await assertMotorcycleInvoiceAvailable(ctx, current);
+      if (current.type === "RECIBO") await assertMotorcycleAdvanceAvailable(ctx, current);
       ctx.ensure(
         current.cashSession?.status === "ABIERTO",
         CLOSED_SESSION,
@@ -1290,6 +1291,7 @@ export async function cancelCashDocumentAction(input: {
         current.status !== "ANULADO",
         "El documento ya está anulado.",
       );
+      if (current.type === "RECIBO") await assertMotorcycleAdvanceAvailable(ctx, current);
       ctx.ensure(
         current.cashSession?.status === "ABIERTO",
         CLOSED_SESSION,

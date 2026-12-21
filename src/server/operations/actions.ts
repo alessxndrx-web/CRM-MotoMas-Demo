@@ -893,6 +893,11 @@ export async function createSale(input: {
   if (!isSaleTypeValue(input.type)) {
     return { ok: false, error: "Tipo de venta no válido." };
   }
+  const mode = autoPostingMode();
+  const financialTerms = input.financialTerms;
+  if (mode !== "off" && !financialTerms) {
+    return { ok: false, error: "Confirma las condiciones financieras para reportar la venta." };
+  }
 
   const actorBranch = sessionBranchCode(session.branchId);
   const fileId = input.customerFileId?.trim() || null;
@@ -1003,8 +1008,6 @@ export async function createSale(input: {
     }
 
     const saleNumber = generateCode("VEN");
-    const mode = autoPostingMode();
-
     const created = await prisma.$transaction(async (tx) => {
       if (!(await commercialUnitFree(tx, unit))) return null;
       const sale = await tx.sale.create({
@@ -1045,8 +1048,8 @@ export async function createSale(input: {
           },
         });
       }
-      if (mode !== "off") {
-        if (input.financialTerms) await confirmSaleTerms(tx, sale, input.financialTerms);
+      if (mode !== "off" && financialTerms) {
+        await confirmSaleTerms(tx, sale, financialTerms);
         await processMotorcycleSaleFinance(tx, { userId: session.uid, role: session.roleEnum }, mode, sale.id, "CAPTURE");
       }
       return sale;

@@ -5,6 +5,7 @@ import type {
 } from "@prisma/client";
 
 import { getPrisma } from "@/server/db/prisma";
+import { assertMotorcycleAdvanceAvailable } from "@/server/finance/automation/sale-invoice-guard";
 import {
   authorizeFinancialFoundation,
   resolveBranchCodesByIds,
@@ -590,15 +591,9 @@ export async function registerReceivablePayment(
       const cashPaymentId = input.cashPaymentId?.trim() || null;
       if (cashPaymentId) {
         const cashPayment = await ctx.tx.cashPayment.findUnique({ where: { id: cashPaymentId }, select: {
-          document: { select: { id: true, saleId: true } },
+          document: { select: { id: true, saleId: true, reservationId: true } },
         } });
-        if (cashPayment?.document.saleId) {
-          await ctx.tx.$queryRaw`SELECT id FROM sales WHERE id = ${cashPayment.document.saleId} FOR UPDATE`;
-          const alreadyApplied = await ctx.tx.operationalPosting.findFirst({ where: {
-            status: "POSTED", sourceDetails: { path: ["advances"], array_contains: [cashPayment.document.id] },
-          }, select: { key: true } });
-          if (alreadyApplied) return ctx.fail("El recibo ya está aplicado como anticipo en la factura de la venta.");
-        }
+        if (cashPayment) await assertMotorcycleAdvanceAvailable(ctx, cashPayment.document);
       }
 
       const payment = await createPayment(ctx.tx, {

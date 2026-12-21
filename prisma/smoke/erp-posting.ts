@@ -7,6 +7,7 @@ import { PDFDocument } from "pdf-lib";
 
 import { GET } from "@/app/api/finance/crm-document/[id]/route";
 import { createPosSessionToken, createSessionToken, POS_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/server/auth/session";
+import { cancelCashDocumentAction, issueCashDocumentAction } from "@/server/caja/actions";
 import { getPrisma } from "@/server/db/prisma";
 import { retryOperationalPosting } from "@/server/finance/automation/actions";
 import { officialCurrencyConversion } from "@/server/finance/official-exchange";
@@ -89,6 +90,9 @@ try {
   assert.equal(officialCurrencyConversion(new Prisma.Decimal(100), "USD", "NIO", new Date("2099-01-01T12:00:00Z")), null);
   process.env.ENABLE_AUTO_POSTING = "true";
   process.env.AUTO_POSTING_MODE = "preview";
+  const missingTerms = await createSale({ customerId: customer.id, motorcycleUnitId: unit.id, type: "CONTADO" });
+  assert.ok(!missingTerms.ok && missingTerms.error.includes("condiciones financieras"));
+  assert.equal((await db.motorcycleUnit.findUniqueOrThrow({ where: { id: unit.id } })).status, "AVAILABLE");
   const sale = unwrap<{ saleId: string }>(await createSale({ customerId: customer.id, motorcycleUnitId: unit.id,
     type: "FINANCIAMIENTO_EXTERNO", financialTerms: { subtotal: "100", currency: "NIO", taxRuleId: rule.id, payerThirdPartyId: payer.id, dueDate: "2099-12-31" },
   }));
@@ -170,7 +174,6 @@ try {
       await writeFile(path.join(process.env.ERP_PDF_SMOKE_DIR, `${kind}.pdf`), Buffer.from(bytes));
     }
   }
-  await checkPdf(entry.accountingDocumentId!, "invoice");
   await checkPdf(sale.saleId, "delivery");
   const file = await db.customerFile.create({ data: { branchId: branch.id, customerId: customer.id, fileNumber: `EXP-${tag}` } });
   await db.quote.create({ data: { customerFileId: file.id, customerId: customer.id, branchId: branch.id,
@@ -178,12 +181,55 @@ try {
   const reservedUnit = await createUnit("RES");
   const reservation = await db.reservation.create({ data: { branchId: branch.id, customerId: customer.id, sellerId: admin.id,
     reservationNumber: `RES-${tag}`, customerFileId: file.id, motorcycleUnitId: reservedUnit.id, status: "ACTIVA", confirmedAt: date } });
-  await db.paymentRequest.create({ data: { requestNumber: `PAGO-${tag}`, customerId: customer.id, branchId: branch.id, reservationId: reservation.id,
+  const paymentRequest = await db.paymentRequest.create({ data: { requestNumber: `PAGO-${tag}`, customerId: customer.id, branchId: branch.id, reservationId: reservation.id,
     purpose: "RESERVA", concept: "Anticipo de prueba", amount: 20, status: "PAGADA", createdById: admin.id, paidAt: date } });
   await checkPdf(file.id, "quote");
   await checkPdf(reservation.id, "reservation");
   const printable = await GET(new Request(`http://localhost/api/finance/crm-document/${file.id}?kind=quote`), { params: Promise.resolve({ id: file.id }) });
   assert.match(await printable.text(), /window\.print\(\)/);
+
+  const reservedSale = unwrap<{ saleId: string }>(await createSale({ customerId: customer.id, motorcycleUnitId: reservedUnit.id,
+    reservationId: reservation.id, customerFileId: file.id, type: "CONTADO",
+    financialTerms: { subtotal: "100", currency: "NIO", taxRuleId: rule.id, dueDate: "2099-12-31" },
+  }));
+  const reservedKey = `MOTO_SALE:${reservedSale.saleId}`;
+  const pending = await db.operationalPosting.findUniqueOrThrow({ where: { key: reservedKey } });
+  assert.equal(pending.status, "PENDING_POSTING");
+  assert.match(pending.message ?? "", /Concilia el pago/);
+  assert.equal((await markSaleDelivered({ saleId: reservedSale.saleId })).ok, false);
+
+  const deposit = await account("Anticipo", "PASIVO", "ACREEDORA");
+  await db.accountMappingRule.createMany({ data: [
+    mapping("CAJA_RECIBO", "PAGO_EFECTIVO", cash.id, deposit.id),
+    mapping("VENTA_MOTO_ENTREGA", "ABONO_APLICADO", deposit.id, ar.id),
+  ] });
+  const cashSession = await db.cashSession.create({ data: { branchId: branch.id, cashierId: admin.id } });
+  const advance = await db.cashDocument.create({
+    data: {
+      cashSessionId: cashSession.id, branchId: branch.id, customerId: customer.id, issuedByUserId: admin.id,
+      reservationId: reservation.id, type: "RECIBO", concept: "Anticipo de reserva", thirdPartyName: customer.name,
+      documentNumber: `REC-${tag}`, currency: "NIO", subtotal: 20, total: 20,
+      payments: { create: { cashSessionId: cashSession.id, branchId: branch.id, recordedByUserId: admin.id,
+        method: "EFECTIVO", amount: 20, currency: "NIO", reference: paymentRequest.requestNumber } },
+    },
+  });
+  unwrap(await issueCashDocumentAction({ documentId: advance.id }));
+  unwrap(await markSaleDelivered({ saleId: reservedSale.saleId }));
+  const reservedEntry = await balance(reservedKey);
+  const reservedDebt = await db.receivableDocument.findFirstOrThrow({ where: { accountingDocumentId: reservedEntry.accountingDocumentId } });
+  assert.equal(reservedDebt.customerId, customer.id);
+  assert.equal(reservedDebt.originalAmount.toFixed(2), "95.00");
+  const cancellation = await cancelCashDocumentAction({ documentId: advance.id, reason: "Prueba de protección del anticipo" });
+  assert.ok(!cancellation.ok && cancellation.error.includes("ya está aplicado"));
+  await checkPdf(reservedEntry.accountingDocumentId!, "invoice");
+  const invoiceHtml = await GET(new Request(`http://localhost/api/finance/crm-document/${reservedEntry.accountingDocumentId}?kind=invoice`),
+    { params: Promise.resolve({ id: reservedEntry.accountingDocumentId! }) });
+  const invoiceText = await invoiceHtml.text();
+  assert.match(invoiceText, /<dt>Total<\/dt><dd>115\.00 NIO<\/dd>/);
+  assert.match(invoiceText, /<dt>Anticipo aplicado<\/dt><dd>20\.00 NIO<\/dd>/);
+  assert.match(invoiceText, /<dt>Saldo al emitir<\/dt><dd>95\.00 NIO<\/dd>/);
+  console.log("OK anticipo de reserva conciliado, protegido y aplicado una sola vez a la factura y CxC del cliente");
+
   const seller = await db.user.create({ data: { email: `${tag}-seller@test.invalid`, name: "Vendedor de prueba", role: "VENDEDOR", passwordHash: "smoke", branchId: branch.id } });
   cookies[SESSION_COOKIE_NAME] = await createSessionToken({ uid: seller.id, role: "Vendedor", roleEnum: "VENDEDOR", email: seller.email,
     name: seller.name, branchId: branch.code as never, branchName: branch.name, sessionVersion: 0 });
@@ -201,7 +247,7 @@ try {
   const second = unwrap<{ saleId: string }>(await createSale({ customerId: customer.id, motorcycleUnitId: (await createUnit("OFF")).id, type: "CONTADO" }));
   unwrap(await markSaleDelivered({ saleId: second.saleId }));
   assert.equal(await db.operationalPosting.count({ where: { key: `MOTO_SALE:${second.saleId}` } }), 0);
-  assert.equal(await db.receivableDocument.count({ where: { branchId: branch.id } }), 1);
+  assert.equal(await db.receivableDocument.count({ where: { branchId: branch.id } }), 2);
   console.log("OK bandera apagada mantiene operación y registros previamente contabilizados");
 } finally {
   await db.$disconnect();

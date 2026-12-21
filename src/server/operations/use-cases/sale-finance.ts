@@ -77,7 +77,6 @@ export async function processMotorcycleSaleFinance(
   const sale = await tx.sale.findUniqueOrThrow({ where: { id: saleId }, include: {
     financeTerms: { include: { taxRule: true } },
     motorcycleUnit: true,
-    cashDocuments: { where: { type: { in: ["FACTURA", "RECIBO"] }, status: "EMITIDO" }, include: { payments: true } },
     accountingDocuments: { where: { type: "FACTURA", status: { not: "ANULADO" } }, select: { id: true } },
   } });
   const terms = sale.financeTerms;
@@ -95,7 +94,17 @@ export async function processMotorcycleSaleFinance(
   }
   const rate = terms.exchangeRate;
   const functionalTotal = terms.functionalTotal;
-  const invoices = sale.cashDocuments.filter((document) => document.type === "FACTURA");
+  const cashDocuments = await tx.cashDocument.findMany({
+    where: {
+      branchId: sale.branchId, type: { in: ["FACTURA", "RECIBO"] }, status: "EMITIDO",
+      OR: [
+        { saleId: sale.id },
+        ...(sale.reservationId ? [{ saleId: null, reservationId: sale.reservationId }] : []),
+      ],
+    },
+    include: { payments: true },
+  });
+  const invoices = cashDocuments.filter((document) => document.type === "FACTURA");
   const priorCash = invoices[0];
   if (priorCash || sale.accountingDocuments.length) {
     // A pre-existing invoice is financial evidence. Automatic recognition must never replace it.
@@ -110,7 +119,23 @@ export async function processMotorcycleSaleFinance(
     return recordOperationalPosting(ctx, mode, { ...fact, blockedReason: "La venta tiene un documento previo. Revisa su asiento y saldo en Caja o Contabilidad antes de reconocer otro." });
   }
 
-  const receipts = sale.cashDocuments.filter((document) => document.type === "RECIBO" && document.payments.length > 0);
+  const receipts = cashDocuments.filter((document) => document.type === "RECIBO" && document.payments.length > 0);
+  if (sale.reservationId) {
+    const payments = receipts.flatMap((receipt) => receipt.payments);
+    const requests = await tx.paymentRequest.findMany({
+      where: { reservationId: sale.reservationId, branchId: sale.branchId, customerId: sale.customerId, status: "PAGADA" },
+      select: { requestNumber: true, amount: true, currency: true },
+    });
+    const unmatched = requests.find((request) => !payments
+      .filter((payment) => payment.reference === request.requestNumber && payment.currency === request.currency)
+      .reduce((amount, payment) => amount.plus(payment.amount), new Prisma.Decimal(0))
+      .equals(request.amount));
+    if (unmatched) {
+      return recordOperationalPosting(ctx, mode, {
+        ...fact, blockedReason: `Concilia el pago ${unmatched.requestNumber} con un recibo de Caja que indique su referencia, importe y moneda.`,
+      });
+    }
+  }
   let paid = new Prisma.Decimal(0);
   let advanceAccountId: string | undefined;
   for (const receipt of receipts) {
