@@ -16,18 +16,19 @@ export function LenderPicker({ value, onChange, disabled, required }: Props) {
   const yes = value !== undefined && value !== noLender && !legacy;
   const selected = yes && value ? value.split(", ") : [];
   const tile = (active: boolean) =>
-    "grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium cursor-pointer " +
+    "inline-flex! min-w-0 items-center gap-2! rounded-lg border px-3 py-2.5 text-sm font-medium cursor-pointer " +
     (active
-      ? "bg-emerald-50 border-emerald-600 text-emerald-900"
-      : "bg-white border-slate-200 text-slate-700");
+      ? "border-(--sb-success-border) bg-(--sb-success-soft) text-(--sb-success-text)"
+      : "border-sb-field bg-sb-surface text-sb-text-secondary");
+  const control = "size-4 shrink-0 p-0! accent-emerald-600";
   return (
     <fieldset
       disabled={disabled}
-      className="col-span-full min-w-0 rounded-xl border border-slate-200 bg-white p-4"
+      className="col-span-full min-w-0 space-y-3"
     >
-      <legend className="px-1 text-sm font-semibold text-slate-800">
+      <legend className="mb-2 text-sm font-semibold text-sb-text">
         ¿Aplica a financiamiento?
-        {required && <span className="text-orange-600"> *</span>}
+        {required && <span className="text-(--sb-warning-text)"> *</span>}
       </legend>
       {legacy && (
         <p className="mb-3 break-words text-sm">
@@ -38,7 +39,7 @@ export function LenderPicker({ value, onChange, disabled, required }: Props) {
       <div className="flex flex-wrap gap-2">
         <label className={tile(yes)}>
           <input
-            className="size-4 accent-emerald-700"
+            className={control}
             type="radio"
             name={group}
             checked={yes}
@@ -48,7 +49,7 @@ export function LenderPicker({ value, onChange, disabled, required }: Props) {
         </label>
         <label className={tile(value === noLender)}>
           <input
-            className="size-4 accent-emerald-700"
+            className={control}
             type="radio"
             name={group}
             checked={value === noLender}
@@ -59,7 +60,7 @@ export function LenderPicker({ value, onChange, disabled, required }: Props) {
       </div>
       {yes && (
         <>
-          <p className="my-3 text-sm text-slate-600">
+          <p className="text-sm text-sb-text-muted">
             Marcá una o varias financieras.
           </p>
           <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 lg:grid-cols-3">
@@ -69,7 +70,7 @@ export function LenderPicker({ value, onChange, disabled, required }: Props) {
                 <label key={name} className={tile(checked)}>
                   <input
                     type="checkbox"
-                    className="size-4 accent-emerald-700"
+                    className={control}
                     checked={checked}
                     onChange={() =>
                       onChange(
@@ -87,7 +88,7 @@ export function LenderPicker({ value, onChange, disabled, required }: Props) {
             })}
           </div>
           {!selected.length && (
-            <p className="mt-2 text-xs text-amber-800" role="status">
+            <p className="text-xs text-(--sb-warning-text)" role="status">
               Seleccioná al menos una financiera para guardar.
             </p>
           )}

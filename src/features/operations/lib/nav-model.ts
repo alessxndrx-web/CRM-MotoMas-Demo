@@ -95,7 +95,7 @@ export const navGroups: OperationsNavGroup[] = [
         href: "/panel/leads",
         label: "Mis leads",
         icon: UserPlus,
-        roles: ["Líder de Ventas", "Gerente", "Administrador"],
+        roles: ["Vendedor", "Líder de Ventas", "Gerente", "Administrador"],
       },
       {
         href: "/panel/clientes",
@@ -107,7 +107,7 @@ export const navGroups: OperationsNavGroup[] = [
         href: "/panel/expedientes",
         label: "Expedientes",
         icon: FolderOpen,
-        roles: ["Líder de Ventas", "Gerente", "Administrador"],
+        roles: ["Vendedor", "Líder de Ventas", "Gerente", "Administrador"],
       },
       {
         href: "/panel/clientes/atencion", label:"Comunicaciones", icon:ListChecks,

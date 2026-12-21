@@ -391,6 +391,10 @@ export type CustomerFileDetailDTO = CustomerFileDTO & {
   customer: CustomerDTO;
   lead: LeadDTO | null;
   activities: ActivityDTO[];
+  commercialStage: string;
+  lender: string | null;
+  financeStatus: string | null;
+  financeNote: string | null;
 };
 
 /**

@@ -24,6 +24,8 @@ const db = new PrismaClient();
 let localDatabaseVerified = false;
 let invoiceId = "";
 let externalFileId = "";
+let sellerFileId = "";
+let otherSellerFileId = "";
 
 test.beforeAll(async () => {
   const target = new URL(process.env.DATABASE_URL ?? "");
@@ -38,6 +40,7 @@ test.beforeAll(async () => {
       email: `${tag}-${role.toLowerCase()}@test.invalid`, name: `${tag} ${role}`, role, passwordHash,
       branchId: branch.id,
       ...(role === "CALL_CENTER" ? { commercialBranches: { connect: { id: branch.id } } } : {}),
+      ...(role === "VENDEDOR" ? { themePreference: "OSCURO" } : {}),
     } });
   }));
   const admin = await db.user.findUniqueOrThrow({ where: { email: `${tag}-admin@test.invalid` } });
@@ -59,14 +62,35 @@ test.beforeAll(async () => {
     branchId: external.id, customerFileId: file.id, customerId: customer.id, quoteNumber: tag,
     motorcycleModel: "Prueba", price: 100, currency: "NIO", status: "EMITIDA",
   } });
+  const seller = await db.user.findUniqueOrThrow({ where: { email: `${tag}-vendedor@test.invalid` } });
+  const otherSeller = await db.user.create({ data: {
+    email: `${tag}-otro-vendedor@test.invalid`, name: "Otro vendedor", role: "VENDEDOR", passwordHash, branchId: branch.id,
+  } });
+  for (const [owner, suffix] of [[seller, "propio"], [otherSeller, "ajeno"]] as const) {
+    const name = `${tag}-${suffix}`;
+    const phone = suffix === "propio" ? "88889998" : "88889997";
+    const client = await db.customer.create({ data: {
+      branchId: branch.id, name, phone, phoneNormalized: phone, assignedSellerId: owner.id,
+    } });
+    await db.lead.create({ data: {
+      trackingCode: name, name, phone: client.phone, branchId: branch.id, assignedSellerId: owner.id, customerId: client.id,
+    } });
+    const expediente = await db.customerFile.create({ data: {
+      branchId: branch.id, customerId: client.id, fileNumber: name, sellerId: owner.id,
+    } });
+    if (suffix === "propio") sellerFileId = expediente.id;
+    else otherSellerFileId = expediente.id;
+  }
 });
 
 test.afterAll(async () => {
   if (localDatabaseVerified) {
     await db.accountingDocument.deleteMany({ where: { documentNumber: tag } });
     await db.quote.deleteMany({ where: { quoteNumber: tag } });
-    await db.customerFile.deleteMany({ where: { fileNumber: tag } });
-    await db.customer.deleteMany({ where: { name: tag } });
+    await db.userAuditLog.deleteMany({ where: { actor: { email: { startsWith: tag } } } });
+    await db.customerFile.deleteMany({ where: { fileNumber: { startsWith: tag } } });
+    await db.lead.deleteMany({ where: { trackingCode: { startsWith: tag } } });
+    await db.customer.deleteMany({ where: { name: { startsWith: tag } } });
     await db.user.deleteMany({ where: { email: { startsWith: tag } } });
     await db.branch.deleteMany({ where: { code: { in: [tag, `${tag}-externa`] } } });
   }
@@ -104,6 +128,35 @@ for (const [role, route] of Object.entries(routes)) {
     if (role === "CALL_CENTER") {
       await page.goto("/panel/dashboard");
       await expect(page).toHaveURL(/\/panel\/clientes\/atencion$/);
+    }
+    if (role === "VENDEDOR") {
+      await page.getByRole("link", { name: "Mis leads", exact: true }).click();
+      await expect(page).toHaveURL(/\/panel\/leads$/);
+      await expect(page.getByText(`${tag}-propio`, { exact: true }).first()).toBeVisible();
+      await expect(page.getByText(`${tag}-ajeno`, { exact: true })).toHaveCount(0);
+
+      await page.getByRole("link", { name: "Expedientes", exact: true }).click();
+      await expect(page).toHaveURL(/\/panel\/expedientes$/);
+      await expect(page.locator(`a[href="/panel/expedientes?expediente=${otherSellerFileId}"]`)).toHaveCount(0);
+      await page.locator(`a[href="/panel/expedientes?expediente=${sellerFileId}"]`).click();
+      await expect(page.getByRole("heading", { name: "Editar negociación del expediente" })).toBeVisible();
+      const editor = page.locator("form").filter({ has: page.getByRole("button", { name: "Guardar negociación" }) });
+      await editor.getByLabel("Motocicleta", { exact: true }).fill("Moto de prueba actualizada");
+      await editor.getByRole("radio", { name: "Sí aplica" }).check();
+      const lender = editor.getByRole("checkbox", { name: "Credex", exact: true });
+      const lenderTile = lender.locator("..");
+      await expect(lenderTile).toHaveCSS("background-color", "rgb(18, 26, 43)");
+      await lender.check();
+      await expect(lenderTile).toHaveCSS("background-color", "rgb(21, 46, 55)");
+      await editor.getByRole("button", { name: "Guardar negociación" }).click();
+      await expect(editor.getByText("Guardado", { exact: true })).toBeVisible();
+      const saved = await db.customerFile.findUniqueOrThrow({ where: { id: sellerFileId } });
+      expect(saved.motorcycleInterest).toBe("Moto de prueba actualizada");
+      expect(saved.lender).toBe("Credex");
+
+      await page.goto(`/panel/expedientes?expediente=${otherSellerFileId}`);
+      await expect(page).toHaveURL(/\/panel\/expedientes$/);
+      await expect(page.getByRole("button", { name: "Guardar negociación" })).toHaveCount(0);
     }
   });
 }

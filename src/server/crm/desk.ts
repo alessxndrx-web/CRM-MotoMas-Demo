@@ -9,6 +9,7 @@ import {customerScopeFilter} from "@/server/crm/queries"
 import {formatId,validId,financeStates,stages} from "@/server/crm/commercial"
 import {normalizeCedula} from "@/server/crm/shared"
 import {lockIdentity} from "@/server/crm/identity"
+import {personalFile} from "@/server/crm/scope"
 
 export async function switchBranch(data:FormData){
  const s=await getCurrentUserSession()
@@ -21,7 +22,8 @@ export async function switchBranch(data:FormData){
 export async function saveDesk(id:string,kind:string,data:FormData){
  const s=await getCurrentUserSession()
  if(!s||!canOperateCrm(s.roleEnum))return "Sin permiso."
- const scope=await customerScopeFilter(getCrmScopeForUser(s.roleEnum,s.branchId,s.uid))
+ const crmScope=getCrmScopeForUser(s.roleEnum,s.branchId,s.uid)
+ const scope=await customerScopeFilter(crmScope)
  if(!scope)return "Sin sucursal autorizada."
  const field=(k:string)=>String(data.get(k)??"").trim()
  if([...data.values()].some(v=>typeof v!=="string"||v.length>1000))return "Máximo 1000 caracteres por campo."
@@ -49,7 +51,10 @@ export async function saveDesk(id:string,kind:string,data:FormData){
    await tx.customer.update({where,data:{address:field("address")||null,email:email||null,...changed?{cedula,cedulaNormalized:normalizeCedula(cedula)}:{}}})
   }else if(kind==="deal"){
    if(!stages.includes(field("stage"))||!["",...financeStates].includes(field("financeStatus")))return "Estado inválido."
-   const f=await tx.customerFile.findFirst({where:{id:field("file"),customerId:id,branchId:c.branchId,status:{in:["ABIERTO","EN_PROCESO"]}}})
+   const f=await tx.customerFile.findFirst({where:{
+    ...(s.roleEnum==="VENDEDOR"&&crmScope.level==="personal"?personalFile(crmScope):{}),
+    id:field("file"),customerId:id,branchId:c.branchId,status:{in:["ABIERTO","EN_PROCESO"]},
+   }})
    if(!f||field("fileVersion")!==f.updatedAt.toISOString())return "Expediente actualizado o cerrado."
    const lender=data.has("lender")?String(data.get("lender")):f.lender
    if(lender!==f.lender&&!validLenders(lender))return "Elegí al menos una financiera o marcá No aplica."
@@ -87,7 +92,10 @@ export async function saveDesk(id:string,kind:string,data:FormData){
   await tx.userAuditLog.create({data:{actorUserId,targetType:"Customer",targetId:id,action:"DESK_"+kind.toUpperCase(),description}})
   return ""
  },{isolationLevel:"Serializable"})
- if(!result)revalidatePath("/panel/clientes","layout")
+ if(!result){
+  revalidatePath("/panel/clientes","layout")
+  if(kind==="deal")revalidatePath("/panel/expedientes")
+ }
  return result
  }catch{return "No se guardó. Revisa si hubo cambios simultáneos."}
 }

@@ -1,4 +1,4 @@
-import {redirect} from "next/navigation"
+import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
@@ -9,6 +9,7 @@ import {
 } from "@/features/operations/components/legacy-section-divider";
 import { CustomerFilesList } from "@/features/operations/modules/customer-files/customer-files-list";
 import { CustomerFilesDbPanel } from "@/features/operations/modules/customer-files-db/customer-files-db-panel";
+import { DealForm } from "@/features/operations/modules/customers-db/deal-form";
 import { ExpedienteSupportPanel } from "@/features/operations/modules/expediente-support-db/expediente-support-panel";
 import {
   canAssignLeads,
@@ -38,10 +39,15 @@ type FilesPageProps = {
 
 export default async function FilesPage({ searchParams }: FilesPageProps) {
   const session = await requireAuth();
-  const personal = ["VENDEDOR", "CALL_CENTER"].includes(session.roleEnum);
-  if (personal && !(await searchParams)?.expediente) redirect("/panel/clientes");
+  const callCenter = session.roleEnum === "CALL_CENTER";
+  const seller = session.roleEnum === "VENDEDOR";
+  const params = await searchParams;
+  const raw = params?.expediente;
+  const selectedFileId = Array.isArray(raw) ? raw[0] : raw;
+  if (callCenter && !selectedFileId) redirect("/panel/clientes");
   const dbConfigured = isDatabaseConfigured();
   const canOperate = canOperateCrm(session.roleEnum);
+  const scope = getCrmScopeForUser(session.roleEnum, session.branchId, session.uid);
 
   let files: Awaited<ReturnType<typeof listCustomerFiles>> = [];
   let customers: Awaited<ReturnType<typeof listCustomers>> = [];
@@ -49,12 +55,7 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
   let sellers: Array<{ id: string; name: string; branchCode: string | null }> = [];
   let branches: Array<{ code: string; name: string }> = [];
   let catalogModels: Array<{ id: string; label: string }> = [];
-  if (dbConfigured && canOperate && !personal) {
-    const scope = getCrmScopeForUser(
-      session.roleEnum,
-      session.branchId,
-      session.uid,
-    );
+  if (dbConfigured && canOperate && !callCenter) {
     // El formulario de alta sólo ofrece clientes y leads que el alcance del
     // usuario ya le deja ver; la acción lo vuelve a comprobar igualmente.
     // Patch CRM-INT1 — sucursales y catálogo desde la base, la misma fuente
@@ -90,10 +91,6 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
   // The selected expediente drives the support panel. `getExpedienteSupport`
   // re-applies the caller's scope, so an out-of-scope id simply yields null —
   // the URL is never trusted.
-  const params = await searchParams;
-  const raw = params?.expediente;
-  const selectedFileId = Array.isArray(raw) ? raw[0] : raw;
-
   let support: Awaited<ReturnType<typeof getExpedienteSupport>> = null;
   if (dbConfigured && selectedFileId && canOperateExpedientes(session.roleEnum)) {
     const supportScope = getExpedienteScopeForUser(
@@ -108,10 +105,11 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
     ? files.find((file) => file.id === support.customerFileId)
     : undefined;
   const detail = support ? await getCustomerFileDetail(
-    getCrmScopeForUser(session.roleEnum,session.branchId,session.uid), support.customerFileId,
+    scope, support.customerFileId,
   ) : null;
 
-  if (personal && (!detail || !support)) redirect("/panel/clientes");
+  if (callCenter && !detail) redirect("/panel/clientes");
+  if (seller && selectedFileId && !detail) redirect("/panel/expedientes");
   const operationScope = getOperationsScopeForUser(session.roleEnum, session.branchId, session.uid);
   const operationWhere = operationScope.level === "global" ? {} : {
     branch: { code: operationScope.branchCode ?? "" },
@@ -140,7 +138,7 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
         description="Proforma, documentos y seguimiento de crédito del cliente."
         title="Expedientes"
       />
-      {canOperate && !personal ? (
+      {canOperate && !callCenter ? (
         <CustomerFilesDbPanel
           branches={branches}
           canChooseSeller={canAssignLeads(session.roleEnum)}
@@ -171,6 +169,13 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
         </nav> : null}
         <ServiceRating fileId={detail.id} rating={detail.serviceRating} canRate={["ADMIN","GERENTE","CALL_CENTER"].includes(session.roleEnum)}/>
       </Card> : null}
+      {detail && canOperate && detail.branchCode && detail.branchCode === detail.customer.branchCode &&
+        (detail.status === "ABIERTO" || detail.status === "EN_PROCESO") ? (
+          <Card className="space-y-2 p-6">
+            <h3 className="text-lg font-semibold">Editar negociación del expediente</h3>
+            <DealForm customerId={detail.customerId} customerVersion={detail.customer.updatedAt} file={detail} />
+          </Card>
+        ) : null}
       {support ? (
         <ExpedienteSupportPanel
           canReview={canReviewExpedienteDocuments(session.roleEnum)}
@@ -180,7 +185,7 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
         />
       ) : null}
 
-      {!personal && <LegacyOperationalPanelGate
+      {!seller && !callCenter && <LegacyOperationalPanelGate
         dbAvailable={dbConfigured}
         fallbackAllowed={canOperate}
       >
