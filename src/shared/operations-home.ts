@@ -8,8 +8,7 @@ export function getDefaultRouteForSession(session: { role: OperationRole }) {
   if (session.role === "Cajero") return "/panel/caja";
   if (session.role === "Administrador") return "/panel/dashboard";
   if (session.role === "Vendedor") return "/panel/clientes/atencion";
-  // Patch CRM-QA1. El Líder de ventas arranca en su panel, como el vendedor y
-  // el administrador: lo primero que necesita ver es el estado de su equipo.
+  // El Líder de ventas inicia con el estado de su equipo.
   if (session.role === "Líder de Ventas") return "/panel/dashboard";
   return "/panel/clientes/atencion";
 }

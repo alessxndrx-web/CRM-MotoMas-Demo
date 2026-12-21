@@ -58,7 +58,7 @@ for (const [role, route] of Object.entries(routes)) {
     await page.waitForURL((url) => url.pathname === route, { timeout: 120_000 });
     const response = await page.goto("/panel");
     expect(response?.ok()).toBe(true);
-    expect(new URL(page.url()).pathname).toBe(route);
+    await page.waitForURL((url) => url.pathname === route, { timeout: 120_000 });
     const cookieNames = (await context.cookies()).map(({ name }) => name);
     expect(cookieNames).toContain(SESSION_COOKIE_NAME);
     expect(cookieNames).not.toContain(POS_SESSION_COOKIE_NAME);

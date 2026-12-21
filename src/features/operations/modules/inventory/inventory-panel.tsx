@@ -41,6 +41,7 @@ type ModelFilter = string | typeof ALL_MODELS;
 type BranchFilter = DesiredBranchId | typeof ALL_BRANCHES;
 type StatusFilter = InventoryUnitStatus | typeof ALL_STATUSES;
 
+/** @deprecated Modo de recuperación. La ruta operativa usa InventoryDbPanel. */
 export function InventoryPanel() {
   const [session, setSession] = useState<DemoSession | null>(null);
   const [units, setUnits] = useState<InventoryUnit[]>([]);
