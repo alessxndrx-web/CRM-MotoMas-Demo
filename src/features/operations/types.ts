@@ -1,4 +1,4 @@
-import type { DesiredBranchId } from "@/data/operations/leads";
+import type { DesiredBranchId } from "@/shared/operations-branches";
 
 export type OperationRole =
   | "Vendedor"

@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Drawer } from "@/components/ui/drawer";
 import { PageContainer } from "@/components/ui/page-container";
-import { getDefaultRouteForSession } from "@/data/operations/users";
+import { getDefaultRouteForSession } from "@/shared/operations-home";
 import { isCallCenterRoute } from "@/shared/call-center-routes";
 import { OperationsRail } from "@/features/operations/components/operations-rail";
 import { OperationsTopbar } from "@/features/operations/components/operations-topbar";

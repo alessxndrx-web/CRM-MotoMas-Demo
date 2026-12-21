@@ -1,4 +1,9 @@
+import { desiredBranches, legacyDemoBranches, type DesiredBranchId } from "@/shared/operations-branches";
+import { leadOriginChannels, manualLeadOriginChannels } from "@/shared/lead-origins";
 import { storageKeys } from "@/shared/persistence/storage-keys";
+
+export { desiredBranches, legacyDemoBranches, type DesiredBranchId } from "@/shared/operations-branches";
+export { leadOriginChannels, manualLeadOriginChannels } from "@/shared/lead-origins";
 
 export const PUBLIC_LEADS_STORAGE_KEY = storageKeys.publicLeads;
 export const NEW_LEAD_STATUS = "Nuevo Lead";
@@ -12,50 +17,10 @@ export const leadStatuses = [
   "Descartado",
 ] as const;
 
-export const desiredBranches = [
-  { id: "call-center", name: "Call Center" },
-  { id: "bello-horizonte", name: "Bello Horizonte" },
-  { id: "bonanza", name: "Bonanza" },
-  { id: "ciudad-sandino", name: "Ciudad Sandino" },
-  { id: "masaya", name: "Masaya" },
-  { id: "mercedes", name: "Mercedes" },
-  { id: "central", name: "Central" },
-  { id: "multicentro", name: "Multicentro" },
-  { id: "rosita", name: "Rosita" },
-  { id: "suburbana", name: "Suburbana" },
-  { id: "granada", name: "Granada" },
-  { id: "carretera-masaya", name: "Carretera Masaya" },
-  { id: "coyotepe", name: "Coyotepe" },
-] as const;
-
-export const legacyDemoBranches = [
-  { id: "plaza-inter", name: "Plaza Inter" },
-  { id: "rubenia", name: "Rubenia" },
-  { id: "carretera-norte", name: "Carretera Norte" },
-  { id: "el-coyotepe", name: "El Coyotepe" },
-] as const;
-
 const knownBranches = [...desiredBranches, ...legacyDemoBranches] as const;
-
-export const leadOriginChannels = [
-  "Facebook Ads",
-  "Instagram Ads",
-  "TikTok",
-  "WhatsApp",
-  "Referido",
-  "Sitio web",
-] as const;
-
-export const manualLeadOriginChannels = [
-  "Sucursal",
-  "WhatsApp directo",
-  "Referido",
-  "Presencial",
-] as const;
 
 export const demoSellers = ["Roberto", "María", "José"] as const;
 
-export type DesiredBranchId = (typeof knownBranches)[number]["id"];
 export type LeadOriginChannel =
   | (typeof leadOriginChannels)[number]
   | (typeof manualLeadOriginChannels)[number];

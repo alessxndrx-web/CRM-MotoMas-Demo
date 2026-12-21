@@ -1,4 +1,4 @@
-import { getInternalUserById } from "@/data/operations/users";
+import { getInternalUserById } from "@/shared/development-identities";
 import { spanishToRoleEnum } from "@/server/auth/roles";
 import type { AuthenticatedUser } from "@/server/auth/user-store";
 

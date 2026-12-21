@@ -9,7 +9,7 @@ import {
 
 /**
  * Shared route-level gate for migrated operational pages. It preserves the
- * legacy children for explicit recovery mode or when PostgreSQL is absent.
+ * legacy children for explicit recovery mode or the offline development demo.
  */
 export function LegacyOperationalPanelGate({
   children,

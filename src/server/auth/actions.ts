@@ -2,7 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 
-import { getDefaultRouteForSession } from "@/data/operations/users";
+import { getDefaultRouteForSession } from "@/shared/operations-home";
 import type { DemoSession } from "@/features/operations/types";
 import { toDemoSession } from "@/server/auth/roles";
 import {

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { getDefaultRouteForSession } from "@/data/operations/users";
+import { getDefaultRouteForSession } from "@/shared/operations-home";
 import { LoginForm } from "@/features/operations/components/login-form";
 import { LoginVisual } from "@/features/operations/components/login-visual";
 import { getCurrentUserSession } from "@/server/auth/context";
@@ -15,15 +15,7 @@ export default async function LoginPage({
 }) {
   const session = await getCurrentUserSession();
   if (session) {
-    redirect(
-      getDefaultRouteForSession({
-        userId: session.uid,
-        userName: session.name,
-        role: session.role,
-        branchId: session.branchId,
-        branchName: session.branchName,
-      }),
-    );
+    redirect(getDefaultRouteForSession(session));
   }
 
   const params = await searchParams;

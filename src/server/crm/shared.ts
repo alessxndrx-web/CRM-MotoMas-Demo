@@ -1,3 +1,5 @@
+import { manualLeadOriginChannels } from "@/shared/lead-origins";
+
 /**
  * Pure, client-safe CRM types, enum value unions, label maps and normalization
  * helpers. No database import here so client components can reuse the DTO shapes
@@ -594,15 +596,11 @@ export function sanitizeText(value: string): string {
  * campo de texto donde cada sucursal escribiría lo que quisiera y el informe de
  * marketing dejaría de poder agrupar.
  *
- * Reproduce `manualLeadOriginChannels` de `src/data/operations/leads.ts`, que es
- * lo que la bandeja local ya ofrecía, más `Registro manual` como valor genérico.
+ * Comparte el catálogo con la bandeja local y añade `Registro manual` como valor genérico.
  */
 export const manualLeadOrigins = [
   "Registro manual",
-  "Sucursal",
-  "WhatsApp directo",
-  "Referido",
-  "Presencial",
+  ...manualLeadOriginChannels,
 ] as const;
 
 export type ManualLeadOrigin = (typeof manualLeadOrigins)[number];
