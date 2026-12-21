@@ -5,7 +5,7 @@ import { decimalToNumber } from "@/server/finance/money";
 import {
   runPostingPipeline,
   runReversalPipeline,
-} from "@/server/finance/posting/pipeline";
+} from "@/server/finance/service";
 import { postingRegistry } from "@/server/finance/posting/registry";
 import {
   listPostingRecords,

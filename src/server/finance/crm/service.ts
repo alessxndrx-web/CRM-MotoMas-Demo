@@ -3,23 +3,16 @@ import { randomUUID } from "node:crypto";
 import { authorizeFinancialFoundation } from "@/server/finance/context";
 import { runFinancialTransaction, type FinancialTransactionContext } from "@/server/finance/transaction";
 import { describeChartAccountPostingBlock } from "@/server/finance/chart-of-accounts/shared";
-import { assertAccountingDateIsOpen } from "@/server/finance/periods";
-import { crmFinanceKinds, type CrmFinanceDraft } from "@/server/finance/crm/shared";
+import { assertAccountingDateIsOpen, createPostedJournalEntry } from "@/server/finance/service";
+import { inFunctionalCurrency, matchesFunctionalRate, parseDocumentExchangeRate, taxOnBase, taxRuleIsEffective } from "@/server/finance/accounting-values";
+import type { CrmFinanceDraft } from "@/server/finance/crm/shared";
 import { documentDetails, extendedPosting, settlementTargets } from "@/server/finance/crm/completion";
+import { crmDate, crmMoney, hasCrmDraftIdentity } from "@/server/finance/crm/use-cases/draft-values";
+import { isSupportedCurrency } from "@/shared/operating-currencies";
+
+export { crmDate, crmMoney } from "@/server/finance/crm/use-cases/draft-values";
 
 const routes = ["/panel/contabilidad", "/panel/contabilidad/gestion", "/panel/contabilidad/reportes"];
-export function crmMoney(value: string, positive = true) {
-  if (typeof value !== "string" || !/^\d{1,10}(\.\d{1,2})?$/.test(value)) throw new Error("Importe inválido; usa hasta dos decimales.");
-  const v = new Prisma.Decimal(value);
-  if (v.gt("9999999999.99") || (positive && v.lte(0))) throw new Error("Importe fuera de rango.");
-  return v;
-}
-export function crmDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("Fecha inválida.");
-  const date = new Date(value + "T00:00:00Z");
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw new Error("Fecha inválida.");
-  return date;
-}
 function clean(value: string | undefined, max = 500) { return (value ?? "").trim().replace(/[\u0000-\u001f]/g, " ").slice(0, max); }
 export async function crmWrite<T>(run: (ctx: FinancialTransactionContext) => Promise<T>, permission: "configure" | "company" = "configure") {
   const auth = await authorizeFinancialFoundation(permission);
@@ -46,7 +39,7 @@ export async function usable(ctx: FinancialTransactionContext, id: string, date:
 }
 export async function createCrmDraft(input: CrmFinanceDraft, existingId?: string) {
   return crmWrite(async (ctx) => {
-    ctx.ensure(Object.hasOwn(crmFinanceKinds, input.kind) && typeof input.requestKey === "string" && input.requestKey.length >= 16 && input.requestKey.length <= 80, "Tipo o identificador de solicitud inválido.");
+    ctx.ensure(hasCrmDraftIdentity(input), "Tipo o identificador de solicitud inválido.");
     const prior = await ctx.tx.crmFinanceDocument.findUnique({ where: { requestKey: input.requestKey } });
     if (prior) {
       ctx.ensure(prior.createdById === ctx.actor.userId, "La solicitud ya fue utilizada.");
@@ -55,11 +48,12 @@ export async function createCrmDraft(input: CrmFinanceDraft, existingId?: string
     } else ctx.ensure(!existingId, "El documento a corregir no existe.");
     const policy = await ctx.tx.crmFinancePolicy.findUnique({ where: { id: "main" } });
     ctx.ensure(Boolean(policy), "Configura primero entidad y moneda funcional.");
-    ctx.ensure(["NIO", "USD"].includes(input.currency), "Moneda inválida.");
-    ctx.ensure(/^\d{1,8}(\.\d{1,6})?$/.test(input.exchangeRate), "Tipo de cambio inválido.");
-    const rate = new Prisma.Decimal(input.exchangeRate);
-    ctx.ensure(rate.gt(0) && (input.currency !== policy!.functionalCurrency || rate.equals(1)), "La moneda funcional requiere tipo de cambio 1.");
-    const amount = crmMoney(input.amount); const baseAmount = amount.times(rate).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    ctx.ensure(isSupportedCurrency(input.currency), "Moneda inválida.");
+    const rate = parseDocumentExchangeRate(input.exchangeRate);
+    if (!rate) return ctx.fail("Tipo de cambio inválido.");
+    ctx.ensure(rate.gt(0) && matchesFunctionalRate(input.currency, policy!.functionalCurrency, rate), "La moneda funcional requiere tipo de cambio 1.");
+    const amount = crmMoney(input.amount);
+    const baseAmount = inFunctionalCurrency(amount, rate);
     ctx.ensure(baseAmount.gt(0) && baseAmount.lte("9999999999.99"), "Conversión fuera de rango.");
     const date = crmDate(input.date); const dueDate = input.dueDate ? crmDate(input.dueDate) : null;
     ctx.ensure(!dueDate || dueDate >= date, "El vencimiento no puede preceder a la emisión.");
@@ -85,18 +79,18 @@ export async function createCrmDraft(input: CrmFinanceDraft, existingId?: string
     let taxRate = input.taxRate ? new Prisma.Decimal(input.taxRate) : null;
     if (input.details?.taxRuleId) {
       const rule = await ctx.tx.crmTaxRule.findUniqueOrThrow({ where: { id: input.details.taxRuleId } });
-      ctx.ensure(input.kind === "TAX" && rule.effectiveFrom <= date && (!rule.effectiveTo || rule.effectiveTo >= date) && rule.debitAccountId === debit.id && rule.creditAccountId === credit.id, "La regla tributaria debe estar vigente y usar sus cuentas configuradas.");
+      ctx.ensure(input.kind === "TAX" && taxRuleIsEffective(rule, date) && rule.debitAccountId === debit.id && rule.creditAccountId === credit.id, "La regla tributaria debe estar vigente y usar sus cuentas configuradas.");
       ctx.ensure(!policy!.taxRegime || policy!.taxRegime === rule.regime, "La regla no corresponde al régimen configurado.");
       taxRate = rule.rate;
     }
     if(input.details?.saleTaxRuleId){
       const rule=await ctx.tx.crmTaxRule.findUniqueOrThrow({where:{id:input.details.saleTaxRuleId}});
-      ctx.ensure(input.kind==="ASSET_SALE"&&rule.effectiveFrom<=date&&(!rule.effectiveTo||rule.effectiveTo>=date),"Regla tributaria de venta inválida para la fecha del activo.");
+      ctx.ensure(input.kind === "ASSET_SALE" && taxRuleIsEffective(rule, date), "Regla tributaria de venta inválida para la fecha del activo.");
       taxRate=rule.rate;
     }
     if (input.kind === "TAX") {
       ctx.ensure(Boolean(taxBase && taxRate && input.certificate) && taxRate!.gte(0) && taxRate!.lte(100), "Impuesto: base, tasa y constancia requeridas.");
-      ctx.ensure(taxBase!.times(taxRate!).div(100).toDecimalPlaces(2).equals(amount), "El importe no corresponde a base por tasa.");
+      ctx.ensure(taxOnBase(taxBase!, taxRate!).equals(amount), "El importe no corresponde a base por tasa.");
     }
     if (input.fxAccountId) await usable(ctx, input.fxAccountId, date);
     ctx.ensure(!input.cashFlowClass || ["OPERATING", "INVESTING", "FINANCING", "INTERNAL"].includes(input.cashFlowClass), "Clasificación de flujo inválida.");
@@ -121,7 +115,10 @@ export async function createCrmDraft(input: CrmFinanceDraft, existingId?: string
 
 async function validatePosting(ctx: FinancialTransactionContext, doc: CrmFinanceDocument) {
   const taxRuleId=documentDetails(doc).taxRuleId??documentDetails(doc).saleTaxRuleId;
-  if(taxRuleId){const rule=await ctx.tx.crmTaxRule.findUniqueOrThrow({where:{id:taxRuleId}});ctx.ensure(rule.effectiveFrom<=doc.date&&(!rule.effectiveTo||rule.effectiveTo>=doc.date)&&Boolean(doc.taxRate?.equals(rule.rate)),"Revisa la vigencia y la tasa tributaria antes de contabilizar este documento.");}
+  if (taxRuleId) {
+    const rule = await ctx.tx.crmTaxRule.findUniqueOrThrow({ where: { id: taxRuleId } });
+    ctx.ensure(taxRuleIsEffective(rule, doc.date) && Boolean(doc.taxRate?.equals(rule.rate)), "Revisa la vigencia y la tasa tributaria antes de contabilizar este documento.");
+  }
   const period = await assertAccountingDateIsOpen(ctx.tx, doc.date, doc.branchId);
   if (!period.ok && doc.kind !== "YEAR_END") return ctx.fail(period.error);
   if (doc.kind === "YEAR_END") {
@@ -200,11 +197,11 @@ export async function transitionCrmDocument(id: string, action: string, reason?:
       const validLines = postingLines.filter((l) => l.debit.gt(0) || l.credit.gt(0));
       for (const accountId of new Set(validLines.map((l) => l.accountId))) await usable(ctx, accountId, doc.date);
       ctx.ensure(validLines.length >= 2 && validLines.reduce((v, l) => v.plus(l.debit).minus(l.credit), new Prisma.Decimal(0)).isZero(), "El asiento generado no cumple la partida doble.");
-      const entry = await ctx.tx.journalEntry.create({ data: {
-        entryNumber: doc.number, entryDate: doc.date, branchId: doc.branchId, source: "MANUAL", status: "CONTABILIZADO",
+      const entry = await createPostedJournalEntry(ctx.tx, {
+        entryNumber: doc.number, entryDate: doc.date, branchId: doc.branchId, source: "MANUAL", accountingDocumentId: null,
         createdByUserId: doc.createdById, postedByUserId: ctx.actor.userId, postedAt: new Date(), notes: `${doc.description} · ${doc.reference}`,
-        lines: { create: validLines },
-      } });
+        lines: validLines,
+      });
       await ctx.tx.crmFinanceDocument.update({ where: { id }, data: { status: "POSTED", journalEntryId: entry.id } });
     } else if (action === "reverse") {
       ctx.ensure(doc.status === "POSTED" && Boolean(clean(reason) && reversalDate), "Indica fecha de reversión y motivo para un documento contabilizado.");
@@ -226,7 +223,11 @@ export async function transitionCrmDocument(id: string, action: string, reason?:
       const original = await ctx.tx.journalEntry.findUniqueOrThrow({ where: { id: doc.journalEntryId! }, include: { lines: true } });
       ctx.ensure(!await ctx.tx.crmBankStatementLine.findFirst({ where: { matchedLineId: { in: original.lines.map((l) => l.id) } } }), "Desvincula la conciliación bancaria antes de revertir.");
       ctx.ensure(!await ctx.tx.crmBankMatch.findFirst({where:{lineId:{in:original.lines.map(l=>l.id)}}}),"Desvincula la conciliación bancaria antes de revertir.");
-      await ctx.tx.journalEntry.create({ data: { entryNumber: `REV-${randomUUID()}`, entryDate: date, branchId: doc.branchId, status: "CONTABILIZADO", source: "MANUAL", reversalOfId: original.id, createdByUserId: ctx.actor.userId, postedByUserId: ctx.actor.userId, postedAt: new Date(), notes: clean(reason), lines: { create: original.lines.map((l) => ({ accountId: l.accountId, debit: l.credit, credit: l.debit, position: l.position, concept: l.concept })) } } });
+      await createPostedJournalEntry(ctx.tx, {
+        entryNumber: `REV-${randomUUID()}`, entryDate: date, branchId: doc.branchId, source: "MANUAL", accountingDocumentId: null,
+        reversalOfId: original.id, createdByUserId: ctx.actor.userId, postedAt: new Date(), notes: clean(reason),
+        lines: original.lines.map((line) => ({ accountId: line.accountId, debit: line.credit, credit: line.debit, position: line.position, concept: line.concept })),
+      });
       if (["RECEIVABLE_COLLECTION", "RECEIVABLE_APPLY"].includes(doc.kind)) {
         const advance=doc.kind==="RECEIVABLE_APPLY"?await ctx.tx.crmFinanceDocument.findUniqueOrThrow({where:{id:doc.parentId!}}):null;
         const payment = await ctx.tx.receivablePayment.findUniqueOrThrow({ where: { paymentNumber: advance?.number??doc.number } });

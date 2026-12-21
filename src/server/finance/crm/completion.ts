@@ -1,8 +1,10 @@
 import { Prisma, type CrmFinanceDocument } from "@prisma/client";
 import type { FinancialTransactionContext } from "@/server/finance/transaction";
+import { inFunctionalCurrency, isHistoricalExchangeRate, matchesFunctionalRate, taxOnBase, taxRuleIsEffective } from "@/server/finance/accounting-values";
 import { createCrmDraft, crmAudit, crmDate, crmMoney, crmWrite, usable } from "@/server/finance/crm/service";
 import { randomUUID } from "node:crypto";
 import type { CrmAllocation, CrmDocumentDetails } from "@/server/finance/crm/shared";
+import { isSupportedCurrency } from "@/shared/operating-currencies";
 
 const zero = () => new Prisma.Decimal(0);
 export type PostingLine = { accountId: string; debit: Prisma.Decimal; credit: Prisma.Decimal; position: number; concept: string };
@@ -173,8 +175,9 @@ export async function extendedPosting(ctx: FinancialTransactionContext, doc: Crm
     if(details.saleTaxRuleId){
       const rule=await ctx.tx.crmTaxRule.findUniqueOrThrow({where:{id:details.saleTaxRuleId}});
       const policy=await ctx.tx.crmFinancePolicy.findUniqueOrThrow({where:{id:"main"}});
-      ctx.ensure(rule.effectiveFrom<=doc.date&&(!rule.effectiveTo||rule.effectiveTo>=doc.date)&&(!policy.taxRegime||rule.regime===policy.taxRegime),"La regla de venta debe estar vigente y corresponder al régimen configurado.");
-      const base=crmMoney(details.saleTaxBase??"");const tax=base.times(rule.rate).div(100).toDecimalPlaces(2);
+      ctx.ensure(taxRuleIsEffective(rule, doc.date) && (!policy.taxRegime || rule.regime === policy.taxRegime), "La regla de venta debe estar vigente y corresponder al régimen configurado.");
+      const base = crmMoney(details.saleTaxBase ?? "");
+      const tax = taxOnBase(base, rule.rate);
       ctx.ensure(base.plus(tax).equals(proceeds),"La recuperación bruta debe coincidir con base más impuesto de la venta.");
       const taxAccount=await usable(ctx,rule.creditAccountId,doc.date);ctx.ensure(taxAccount.type==="PASIVO","La venta requiere una cuenta de impuesto por pagar.");
       add(lines,taxAccount.id,tax.negated(),`Impuesto de venta según ${rule.code}; base ${base}; tasa ${rule.rate}%`);
@@ -217,10 +220,10 @@ export async function configureReceivableBasis(input: { receivableId: string; ac
     const account = await usable(ctx,input.accountId,crmDate(input.asOf));
     const policy=await ctx.tx.crmFinancePolicy.findUniqueOrThrow({where:{id:"main"}});
     const rate = new Prisma.Decimal(input.rate); const carrying = crmMoney(input.carrying);
-    ctx.ensure(account.type === "ACTIVO" && ["NIO","USD"].includes(input.currency) && rate.gt(0) && rate.decimalPlaces()<=6 && Boolean(input.evidence.trim()), "Indica cuenta de activo, moneda, cambio y evidencia histórica.");
-    ctx.ensure(input.currency!==policy.functionalCurrency||rate.equals(1),"La moneda funcional requiere cambio histórico 1.");
+    ctx.ensure(account.type === "ACTIVO" && isSupportedCurrency(input.currency) && isHistoricalExchangeRate(rate) && Boolean(input.evidence.trim()), "Indica cuenta de activo, moneda, cambio y evidencia histórica.");
+    ctx.ensure(matchesFunctionalRate(input.currency, policy.functionalCurrency, rate), "La moneda funcional requiere cambio histórico 1.");
     ctx.ensure(debt.issuedAt<=crmDate(input.asOf),"La confirmación no puede preceder al documento original.");
-    ctx.ensure(debt.originalAmount.times(rate).toDecimalPlaces(2).equals(carrying), "El principal funcional no coincide con importe original por cambio histórico.");
+    ctx.ensure(inFunctionalCurrency(debt.originalAmount, rate).equals(carrying), "El principal funcional no coincide con importe original por cambio histórico.");
     const balance = await ctx.tx.journalEntryLine.aggregate({ where: { accountId:account.id, entry:{branchId:debt.branchId,entryDate:{lte:crmDate(input.asOf)},status:{in:["CONTABILIZADO","CONCILIADO"]}} },_sum:{debit:true,credit:true} });
     ctx.ensure((balance._sum.debit??zero()).minus(balance._sum.credit??0).gte(carrying), "El mayor no respalda el principal declarado; registra primero la apertura revisada.");
     await ctx.tx.crmReceivableBasis.create({data:{receivableId:debt.id,accountId:account.id,currency:input.currency,exchangeRate:rate,carryingAmount:carrying,asOf:crmDate(input.asOf),evidence:input.evidence.trim().slice(0,1000),approvedById:ctx.actor.userId}});

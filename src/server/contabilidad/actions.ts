@@ -40,6 +40,7 @@ import {
   validateJournalEntryAccounts,
 } from "@/server/contabilidad/guards";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
+import { writeManualReversal } from "@/server/contabilidad/use-cases/manual-reversal";
 import {
   findActiveVoucherPosting,
   postDocumentInTransaction,
@@ -2178,27 +2179,12 @@ export async function reverseJournalEntryAction(input: {
       // The reversal is born posted: every posting invariant (open period,
       // existing accounts, at least one line, debit == credit) was just
       // enforced above against current state, inside this transaction.
-      const postedAt = new Date();
-      const reversal = await tx.journalEntry.create({
-        data: {
-          branchId: original.branchId,
-          accountingDocumentId: original.accountingDocumentId,
-          reversalOfId: original.id,
-          createdByUserId: auth.actor.userId,
-          postedByUserId: auth.actor.userId,
-          entryNumber: generateNumber("REV"),
-          entryDate: reversalDate,
-          status: "CONTABILIZADO",
-          source: original.source,
-          invoiceNumber: original.invoiceNumber,
-          customerCode: original.customerCode,
-          supplier: original.supplier,
-          taxId: original.taxId,
-          taxBase: original.taxBase,
-          notes: `Reversión del asiento ${original.entryNumber}.`,
-          postedAt,
-          lines: { create: reversedLines },
-        },
+      const reversal = await writeManualReversal(tx, {
+        original,
+        entryNumber: generateNumber("REV"),
+        entryDate: reversalDate,
+        actorUserId: auth.actor.userId,
+        lines: reversedLines,
       });
 
       // Two events, so the history answers both questions: the original's

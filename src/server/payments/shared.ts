@@ -1,3 +1,5 @@
+import { isSupportedCurrency, type SupportedCurrency } from "@/shared/operating-currencies";
+
 /**
  * Patch CRM-QA1 — tipos, etiquetas y reglas de dinero del cobro al cliente.
  *
@@ -84,17 +86,7 @@ export type CustomerNotificationKindValue =
   /** Patch CRM-INT1 — el cliente envió un comprobante desde el portal. */
   | "COMPROBANTE_RECIBIDO";
 
-/**
- * Monedas admitidas. Dos, las que este negocio usa. No hay conversión en
- * ninguna parte: una solicitud se cobra en la moneda en la que se emitió, y el
- * webhook rechaza un pago cuya moneda no coincida.
- */
-export const supportedCurrencies = ["NIO", "USD"] as const;
-export type SupportedCurrency = (typeof supportedCurrencies)[number];
-
-export function isSupportedCurrency(value: string): value is SupportedCurrency {
-  return (supportedCurrencies as readonly string[]).includes(value);
-}
+export { isSupportedCurrency, supportedCurrencies, type SupportedCurrency } from "@/shared/operating-currencies";
 
 export const currencySymbols: Record<SupportedCurrency, string> = {
   NIO: "C$",

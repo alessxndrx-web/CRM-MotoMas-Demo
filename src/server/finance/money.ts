@@ -39,6 +39,20 @@ export function roundFinancialMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+export function calculateFinancialDocumentTotal(input: {
+  subtotal: number;
+  tax?: number;
+  appliedPayment?: number;
+  retention1?: number;
+  retention2?: number;
+}): number {
+  return roundFinancialMoney(Math.max(
+    input.subtotal + (input.tax ?? 0) - (input.appliedPayment ?? 0) -
+      (input.retention1 ?? 0) - (input.retention2 ?? 0),
+    0,
+  ));
+}
+
 /** Non-negative money bounded to the schema's `Decimal(12,2)`. */
 export function sanitizeFinancialMoney(
   value: number | null | undefined,

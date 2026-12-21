@@ -354,24 +354,7 @@ export function sanitizeCashQuantity(
  * before. `calculateDocumentTotalDecimal` in `caja/actions.ts` is the Decimal
  * twin of this function and carries the same term.
  */
-export function calculateCashDocumentTotal(input: {
-  subtotal: number;
-  tax?: number;
-  appliedPayment?: number;
-  retention1?: number;
-  retention2?: number;
-}): number {
-  return roundCashMoney(
-    Math.max(
-      input.subtotal +
-        (input.tax ?? 0) -
-        (input.appliedPayment ?? 0) -
-        (input.retention1 ?? 0) -
-        (input.retention2 ?? 0),
-      0,
-    ),
-  );
-}
+export { calculateFinancialDocumentTotal as calculateCashDocumentTotal } from "@/server/finance/money";
 
 export function calculateCashPaidTotal(
   payments: Array<{ amount: number }>,
