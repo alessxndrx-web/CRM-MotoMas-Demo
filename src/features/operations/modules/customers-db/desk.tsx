@@ -248,7 +248,7 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
           <summary>Historial comercial</summary>
           {history.map((h) => (
             <p key={h.id}>
-              {date(h.createdAt)} · {h.actor.name} · {h.action}
+              {date(h.createdAt)} · {h.actor?.name ?? "Sistema"} · {h.action}
             </p>
           ))}
         </details>

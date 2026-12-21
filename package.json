@@ -19,6 +19,7 @@
     "prisma:seed:meta": "node prisma/seed-meta.mjs",
     "db:setup": "prisma migrate dev --name init && node prisma/seed.mjs",
     "smoke:auth-session": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/auth-session.ts",
+    "smoke:auth-throttle": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/auth-throttle.ts",
     "smoke:posting": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/ff13c-posting-reversal.ts",
     "smoke:finance-workbook": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/finance-workbook-ledger.ts",
     "smoke:finance-journal": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/finance-journal-integrity.ts",

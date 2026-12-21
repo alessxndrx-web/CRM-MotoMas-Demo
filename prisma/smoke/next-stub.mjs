@@ -18,10 +18,11 @@ export const cookies = async () => {
   return {
     get: (name) =>
       name in injected ? { name, value: injected[name] } : undefined,
+    set: (name, value) => { injected[name] = value; },
   };
 };
 
-export const headers = unavailable;
+export const headers = async () => globalThis.__motomasSmokeHeaders ?? unavailable();
 export const redirect = unavailable;
 export const notFound = unavailable;
 export const revalidatePath = () => {};

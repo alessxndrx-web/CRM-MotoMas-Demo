@@ -943,17 +943,27 @@ model InventoryMovement {
 
 model UserAuditLog {
   id          String   @id @default(cuid())
-  actorUserId String   @map("actor_user_id")
+  actorUserId String?  @map("actor_user_id")
   action      String
   targetType  String   @map("target_type")
   targetId    String?  @map("target_id")
   description String?
   createdAt   DateTime @default(now()) @map("created_at")
 
-  actor User @relation("AuditActor", fields: [actorUserId], references: [id])
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
   @@index([actorUserId, createdAt])
   @@map("user_audit_logs")
+}
+
+model LoginAttemptBucket {
+  key       String   @id
+  attempts  Int      @default(0)
+  blocked   Boolean  @default(false)
+  expiresAt DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("login_attempt_buckets")
 }
 
 // ---------------------------------------------------------------------------

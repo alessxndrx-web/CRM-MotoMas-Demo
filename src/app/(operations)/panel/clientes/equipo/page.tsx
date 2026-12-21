@@ -11,5 +11,5 @@ export default async function Page(){
  return <section className="space-y-4"><h1 className="text-2xl font-bold">Equipo y traslados</h1>
  <Team users={users} branches={branches}/>
  <Lines branches={branches} lines={await db.messagingLine.findMany({orderBy:{label:"asc"}})}/>
- <h2>Últimos cambios</h2>{log.map(l=><p key={l.id}>{l.createdAt.toLocaleString("es-NI")} · {l.actor.name} → {users.find(u=>u.id===l.targetId)?.name??"Usuario"} · {JSON.parse(l.description??"{}").change?.reason}</p>)}</section>
+ <h2>Últimos cambios</h2>{log.map(l=><p key={l.id}>{l.createdAt.toLocaleString("es-NI")} · {l.actor?.name??"Sistema"} → {users.find(u=>u.id===l.targetId)?.name??"Usuario"} · {JSON.parse(l.description??"{}").change?.reason}</p>)}</section>
 }

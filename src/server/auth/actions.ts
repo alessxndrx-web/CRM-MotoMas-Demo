@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import { getDefaultRouteForSession } from "@/data/operations/users";
 import type { DemoSession } from "@/features/operations/types";
@@ -11,6 +11,7 @@ import {
   createSessionToken,
 } from "@/server/auth/session";
 import { authenticate } from "@/server/auth/user-store";
+import { authenticateWithThrottle, isLoginThrottleEnabled, trustedLoginIp } from "@/server/auth/login-throttle";
 
 export type LoginResult =
   | { ok: true; session: DemoSession; redirectTo: string }
@@ -20,8 +21,8 @@ export async function loginAction(input: {
   email: string;
   password: string;
 }): Promise<LoginResult> {
-  const email = (input.email ?? "").trim();
-  const password = input.password ?? "";
+  const email = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
+  const password = typeof input?.password === "string" ? input.password : "";
 
   if (!email || !password) {
     return { ok: false, error: "Ingresa tu correo y contraseña." };
@@ -29,7 +30,12 @@ export async function loginAction(input: {
 
   let user;
   try {
-    user = await authenticate(email, password);
+    if (isLoginThrottleEnabled()) {
+      const ip = trustedLoginIp(await headers());
+      user = await authenticateWithThrottle(email, password, ip);
+    } else {
+      user = await authenticate(email, password);
+    }
   } catch {
     return {
       ok: false,
