@@ -26,7 +26,7 @@ La rama de recuperación conserva `NEXT_PUBLIC_ENABLE_LEGACY_OPERATIONAL_PANELS=
 | --- | --- | --- |
 | Marcado `@deprecated` | `inventory/inventory-panel` | `inventory-db`. `smoke:crm-int2` y prueba de inventario de `e2e:shell`. |
 | Marcado `@deprecated` | `reports/reports-panel` | `reports-db`. `smoke:crm-int2` y cifras por línea de negocio en `e2e:shell`. |
-| Candidato | `dashboard/operations-dashboard` | `dashboard-db` y panel operativo POS. Verificar el tablero completo y sus cifras. |
+| Marcado `@deprecated` | `dashboard/operations-dashboard` | `dashboard-db`. `smoke:crm-matriz`, `e2e:erp-roles` y `e2e:dashboard`. El panel operativo POS sigue activo. |
 | Candidatos | `cashier/cashier-panel`, `accounting/accounting-panel` | `caja-db`, `contabilidad-db` y la gestión financiera CRM. Validar todas las variantes de las rutas, incluidos cierres, notas y recibos. |
 | Candidatos | `leads`, `customers`, `customer-files`, `reservations`, `credits`, `sales`, `activities`, `sellers`, `marketing` | Los respectivos paneles `-db`. Completar la cobertura de navegador de cada flujo antes de retirar el puente. |
 
