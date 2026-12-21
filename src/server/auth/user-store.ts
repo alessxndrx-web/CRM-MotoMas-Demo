@@ -18,6 +18,7 @@ export type AuthenticatedUser = {
   role: UserRoleEnum;
   branchCode: string | null;
   isActive: boolean;
+  sessionVersion: number;
 };
 
 export function isDevFallbackEnabled() {
@@ -56,6 +57,7 @@ export async function authenticate(
       role: user.role as UserRoleEnum,
       branchCode: user.branch?.code ?? null,
       isActive: user.isActive,
+      sessionVersion: user.sessionVersion,
     };
   }
 
@@ -82,6 +84,7 @@ export async function listUsers(options?: {
       role: user.role as UserRoleEnum,
       branchCode: user.branch?.code ?? null,
       isActive: user.isActive,
+      sessionVersion: user.sessionVersion,
     }));
     if (options?.branchCode) {
       return mapped.filter((user) => user.branchCode === options.branchCode);
@@ -186,6 +189,7 @@ export async function createUser(
         role: created.role as UserRoleEnum,
         branchCode: created.branch?.code ?? null,
         isActive: created.isActive,
+        sessionVersion: created.sessionVersion,
       },
     };
   } catch (error) {

@@ -57,6 +57,7 @@ export async function loginAction(input: {
     roleEnum: user.role,
     branchId: session.branchId,
     branchName: session.branchName,
+    sessionVersion: user.sessionVersion,
   });
 
   const store = await cookies();

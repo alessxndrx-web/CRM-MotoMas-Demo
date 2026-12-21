@@ -32,8 +32,14 @@ export type SessionPayload = {
   roleEnum: UserRoleEnum;
   branchId: OperationBranchId;
   branchName: string;
+  /** Missing on cookies issued before the session version rollout. */
+  sessionVersion?: number;
   exp: number;
 };
+
+export function isSessionVersionEnforced(): boolean {
+  return process.env.AUTH_SESSION_VERSION_ENABLED === "true";
+}
 
 export type PosSessionPayload = {
   kind: "pos";
@@ -146,8 +152,19 @@ export async function verifySessionToken(
     if (!constantTimeEqual(expected, provided)) return null;
 
     const json = new TextDecoder().decode(base64urlDecodeToBytes(body));
-    const payload = JSON.parse(json) as SessionPayload;
-    if (typeof payload.exp !== "number" || payload.exp * 1000 < Date.now()) {
+    const payload = JSON.parse(json) as SessionPayload & { kind?: unknown };
+    if (
+      payload.kind !== undefined ||
+      typeof payload.uid !== "string" || !payload.uid ||
+      !Number.isFinite(payload.exp) || payload.exp * 1000 < Date.now()
+    ) {
+      return null;
+    }
+    if (payload.sessionVersion === undefined) {
+      if (isSessionVersionEnforced() && process.env.AUTH_ALLOW_LEGACY_SESSION === "false") {
+        return null;
+      }
+    } else if (!Number.isSafeInteger(payload.sessionVersion) || payload.sessionVersion < 0) {
       return null;
     }
     return payload;

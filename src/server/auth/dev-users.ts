@@ -37,6 +37,7 @@ function toAuthenticatedUser(
     role: spanishToRoleEnum[demo.role],
     branchCode: demo.branchId === "all" ? null : demo.branchId,
     isActive: true,
+    sessionVersion: 0,
   };
 }
 

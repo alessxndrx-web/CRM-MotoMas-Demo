@@ -719,6 +719,7 @@ model User {
   role            UserRole
   branchId        String?         @map("branch_id")
   isActive        Boolean         @default(true) @map("is_active")
+  sessionVersion  Int             @default(0) @map("session_version")
   /// Patch CRM-INT4 — el tema del panel interno que eligió esta persona. Vive
   /// en la base, no en el navegador: sigue a la persona de un equipo a otro y
   /// vuelve igual al iniciar sesión otra vez. `CLARO` por omisión para que
