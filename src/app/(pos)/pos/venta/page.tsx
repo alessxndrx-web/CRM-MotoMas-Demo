@@ -1,6 +1,8 @@
 import { PosCartPanel } from "@/features/operations/modules/pos/pos-cart-panel";
+import { enforcePosCatalogPricing } from "@/server/finance/automation/mode";
 import { PosTerminalHeader } from "@/features/pos/pos-terminal-header";
 import { requirePosSession } from "@/server/pos/auth";
+import { getPosPricingSupervisor } from "@/server/pos/use-cases/pricing-authorization";
 import {
   listPosCategories,
   listPosInventory,
@@ -32,6 +34,8 @@ const RECENT_SALES = 10;
  */
 export default async function PosVentaPage() {
   const session = await requirePosSession();
+  const cataloguePricing = enforcePosCatalogPricing();
+  const pricingSupervisor = cataloguePricing && Boolean(await getPosPricingSupervisor(session.branchCode));
 
   const [recentSales, warehouses, categories] = await Promise.all([
     listPosSales({ branchCode: session.branchCode }),
@@ -69,6 +73,8 @@ export default async function PosVentaPage() {
         */}
         <h1 className="mb-4 text-lg font-semibold text-slate-900">Punto de venta</h1>
         <PosCartPanel
+          cataloguePricing={cataloguePricing}
+          pricingSupervisor={pricingSupervisor}
           branchCode={session.branchCode}
           branches={[]}
           categories={categories}

@@ -1,7 +1,8 @@
-import type {
-  ReceivableAllocation,
-  ReceivableDocument,
-  ReceivablePayment,
+import {
+  Prisma,
+  type ReceivableAllocation,
+  type ReceivableDocument,
+  type ReceivablePayment,
 } from "@prisma/client";
 
 import { getPrisma } from "@/server/db/prisma";
@@ -712,6 +713,8 @@ async function applyAllocations(
   ctx.ensure(payment.status === "REGISTRADO", PAYMENT_REVERSED);
 
   const paymentAmount = decimalToNumber(payment.amount);
+  const documentIds = [...new Set(input.requests.map(({ receivableId }) => receivableId))];
+  await ctx.tx.$queryRaw`SELECT id FROM receivable_documents WHERE id IN (${Prisma.join(documentIds)}) ORDER BY id FOR UPDATE`;
   let allocated = await sumAllocatedFromPayment(ctx.tx, payment.id);
 
   for (const request of input.requests) {
@@ -1183,12 +1186,41 @@ export async function getReceivablePartyPosition(input: {
   );
   const advances = payments.data.filter((payment) => payment.unappliedAmount > 0);
 
-  const outstandingBalance = roundFinancialMoney(
-    open.reduce((sum, document) => sum + document.balance, 0),
-  );
-  const advanceBalance = roundFinancialMoney(
-    advances.reduce((sum, payment) => sum + payment.unappliedAmount, 0),
-  );
+  const groups = new Map<string | null, { outstanding: Prisma.Decimal; advance: Prisma.Decimal }>();
+  const group = (currency: string | null) => {
+    const existing = groups.get(currency);
+    if (existing) return existing;
+    const created = { outstanding: new Prisma.Decimal(0), advance: new Prisma.Decimal(0) };
+    groups.set(currency, created);
+    return created;
+  };
+  for (const document of open) {
+    const item = group(document.currency);
+    item.outstanding = item.outstanding.plus(document.balance);
+  }
+  for (const payment of advances) {
+    const item = group(payment.currency);
+    item.advance = item.advance.plus(payment.unappliedAmount);
+  }
+  const byCurrency = Array.from(groups, ([currency, { outstanding, advance }]) => ({
+    currency, outstandingBalance: outstanding.toFixed(2), advanceBalance: advance.toFixed(2),
+    netPosition: outstanding.minus(advance).toFixed(2),
+  }));
+  const single = byCurrency.length === 1 ? byCurrency[0] : null;
+  const db = getPrisma();
+  const [policy, bases] = await Promise.all([
+    db.crmFinancePolicy.findUnique({ where: { id: "main" }, select: { functionalCurrency: true } }),
+    db.crmReceivableBasis.findMany({ where: { receivableId: { in: open.map(({ id }) => id) } } }),
+  ]);
+  const historical = new Map(bases.map((basis) => [basis.receivableId, basis]));
+  const functional = policy && open.reduce<Prisma.Decimal | null>((sum, document) => {
+    if (!sum) return null;
+    if (document.currency === policy.functionalCurrency) return sum.plus(document.balance);
+    const basis = historical.get(document.id);
+    if (!basis || basis.currency !== document.currency) return null;
+    const applied = new Prisma.Decimal(document.originalAmount).minus(document.balance);
+    return sum.plus(basis.carryingAmount.minus(applied.times(basis.exchangeRate).toDecimalPlaces(2)));
+  }, new Prisma.Decimal(0));
 
   return {
     ok: true,
@@ -1197,9 +1229,12 @@ export async function getReceivablePartyPosition(input: {
       thirdPartyId,
       partyName:
         open[0]?.partyName ?? advances[0]?.partyName ?? documents.data[0]?.partyName ?? "",
-      outstandingBalance,
-      advanceBalance,
-      netPosition: roundFinancialMoney(outstandingBalance - advanceBalance),
+      currency: single?.currency ?? null,
+      byCurrency,
+      outstandingBalance: single ? Number(single.outstandingBalance) : byCurrency.length ? null : 0,
+      advanceBalance: single ? Number(single.advanceBalance) : byCurrency.length ? null : 0,
+      netPosition: single ? Number(single.netPosition) : byCurrency.length ? null : 0,
+      functionalOutstanding: functional && policy ? { currency: policy.functionalCurrency, amount: functional.toFixed(2) } : null,
       openDocumentCount: open.length,
       overdueDocumentCount: open.filter((document) => document.overdue).length,
       advanceCount: advances.length,

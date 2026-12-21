@@ -20,7 +20,7 @@ function operationalStrategy(event: PostingEventValue, description: string): Pos
         if (amount === undefined) continue;
         if (typeof amount !== "string" || !/^\d{1,10}\.\d{2}$/.test(amount)) return null;
         const parsed = new Prisma.Decimal(amount);
-        if (parsed.gt(0)) result.push({ component, amount: parsed.toNumber() });
+        if (parsed.gt(0)) result.push({ component, amount });
       }
       return result.length ? result : null;
     },

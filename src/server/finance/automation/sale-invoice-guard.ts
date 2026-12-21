@@ -1,19 +1,28 @@
 import { autoPostingMode } from "@/server/finance/automation/mode";
 import type { FinancialTransactionContext } from "@/server/finance/transaction";
 
-type SaleSource = { saleId: string | null; reservationId?: string | null };
+type SaleSource = { saleId: string | null; reservationId?: string | null; cashDocumentId?: string | null };
 
 async function lockRelatedSale(ctx: FinancialTransactionContext, source: SaleSource) {
-  const saleId = source.saleId ?? (source.reservationId ? (await ctx.tx.sale.findUnique({
-    where: { reservationId: source.reservationId }, select: { id: true },
-  }))?.id : null);
+  const cash = source.cashDocumentId ? await ctx.tx.cashDocument.findUnique({
+    where: { id: source.cashDocumentId }, select: { saleId: true, reservationId: true },
+  }) : null;
+  const ids = new Set([source.saleId, cash?.saleId].filter((id): id is string => Boolean(id)));
+  for (const reservationId of new Set([source.reservationId, cash?.reservationId])) {
+    if (!reservationId) continue;
+    const sale = await ctx.tx.sale.findUnique({ where: { reservationId }, select: { id: true } });
+    if (sale) ids.add(sale.id);
+  }
+  if (ids.size > 1) ctx.fail("Las referencias del documento corresponden a ventas distintas.");
+  const [saleId] = ids;
   if (saleId) await ctx.tx.$queryRaw`SELECT id FROM sales WHERE id = ${saleId} FOR UPDATE`;
   return saleId;
 }
 
 export async function assertMotorcycleInvoiceAvailable(ctx: FinancialTransactionContext, source: {
+  id: string;
   type: string;
-} & SaleSource) {
+} & SaleSource, origin: "caja" | "accounting") {
   if (source.type !== "FACTURA") return;
   const saleId = await lockRelatedSale(ctx, source);
   if (!saleId) return;
@@ -22,6 +31,24 @@ export async function assertMotorcycleInvoiceAvailable(ctx: FinancialTransaction
   } });
   if (operational?.postingRecord?.status === "CONTABILIZADO") {
     ctx.fail(`Esta venta ya se reconoció en ${operational.postingRecord.journalEntry.entryNumber}. Usa su documento original para registrar el cobro.`);
+  }
+  const sale = await ctx.tx.sale.findUniqueOrThrow({ where: { id: saleId }, select: { reservationId: true } });
+  const references = [{ saleId }, ...(sale.reservationId ? [{ reservationId: sale.reservationId }] : [])];
+  const invoices = await ctx.tx.cashDocument.findMany({
+    where: { OR: references, type: "FACTURA", status: "EMITIDO",
+      ...(origin === "caja" ? { id: { not: source.id } } : {}) },
+    select: { id: true, documentNumber: true },
+  });
+  const existing = await ctx.tx.accountingDocument.findFirst({
+    where: {
+      OR: [...references, { cashDocumentId: { in: invoices.map(({ id }) => id) } }],
+      type: "FACTURA", status: { in: ["CONTABILIZADO", "CONCILIADO"] },
+      ...(origin === "accounting" ? { id: { not: source.id } } : {}),
+    },
+    select: { documentNumber: true },
+  });
+  if (invoices[0] || existing) {
+    ctx.fail(`La venta ya tiene la factura ${existing?.documentNumber ?? invoices[0].documentNumber}. Continúa desde ese documento.`);
   }
   const mode = autoPostingMode();
   if (mode === "strict" || mode === "transition") {

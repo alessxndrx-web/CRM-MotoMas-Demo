@@ -220,11 +220,14 @@ export type ReceivablePartyPositionDTO = {
   thirdPartyId: string | null;
   partyName: string;
   /** Σ balance of the open, non-cancelled obligations. */
-  outstandingBalance: number;
+  outstandingBalance: number | null;
   /** Σ unapplied amount of the active collections — advances in favour. */
-  advanceBalance: number;
+  advanceBalance: number | null;
   /** `outstandingBalance - advanceBalance`: what the party still owes net. */
-  netPosition: number;
+  netPosition: number | null;
+  currency: string | null;
+  byCurrency: Array<{ currency: string | null; outstandingBalance: string; advanceBalance: string; netPosition: string }>;
+  functionalOutstanding: { currency: string; amount: string } | null;
   openDocumentCount: number;
   overdueDocumentCount: number;
   advanceCount: number;

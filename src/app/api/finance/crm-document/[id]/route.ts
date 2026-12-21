@@ -2,7 +2,7 @@ import { getPrisma } from "@/server/db/prisma";
 import { authorizeFinancialFoundation } from "@/server/finance/context";
 import { crmFinanceKinds } from "@/server/finance/crm/shared";
 import { previewCrmPosting } from "@/server/finance/crm/service";
-import { printResponse, type PrintDocument } from "@/server/finance/print/document";
+import { MAX_PRINT_LINES, printResponse, type PrintDocument } from "@/server/finance/print/document";
 import { printOperation } from "@/server/finance/print/operations";
 
 function escape(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!); }
@@ -16,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (kind === "journal") {
     const entry = await db.journalEntry.findUnique({ where: { id }, include: {
       branch: { select: { name: true } },
-      lines: { orderBy: { position: "asc" }, include: { account: { select: { code: true, name: true } } } },
+      lines: { take: MAX_PRINT_LINES + 1, orderBy: { position: "asc" }, include: { account: { select: { code: true, name: true } } } },
       postingRecord: { select: { sourceType: true, sourceId: true, currency: true } },
     } });
     if (!entry || !["CONTABILIZADO", "CONCILIADO"].includes(entry.status)) {
@@ -33,9 +33,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (kind === "invoice") {
     const invoice = await db.accountingDocument.findUnique({ where: { id }, include: {
       branch: { select: { name: true } }, sale: { select: { saleNumber: true, financeTerms: true } },
-      journalEntries: { where: { status: { in: ["CONTABILIZADO", "CONCILIADO"] }, reversalOfId: null },
+      journalEntries: { where: { status: { in: ["CONTABILIZADO", "CONCILIADO", "ANULADO"] }, reversalOfId: null }, take: MAX_PRINT_LINES + 1,
         include: { postingRecord: { select: { sourceType: true } },
-          lines: { orderBy: { position: "asc" }, include: { account: { select: { code: true, name: true } } } } } },
+          lines: { take: MAX_PRINT_LINES + 1, orderBy: { position: "asc" }, include: { account: { select: { code: true, name: true } } } } } },
     } });
     if (invoice?.type !== "FACTURA") return new Response("Documento no encontrado", { status: 404, headers: { "Cache-Control": "no-store" } });
     const terms = invoice.journalEntries.some((entry) => entry.postingRecord?.sourceType === "MOTO_SALE")

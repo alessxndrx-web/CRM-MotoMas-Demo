@@ -1184,7 +1184,7 @@ export async function issueCashDocumentAction(input: {
         current.status === "BORRADOR",
         "Solo puedes emitir un documento en borrador.",
       );
-      await assertMotorcycleInvoiceAvailable(ctx, current);
+      await assertMotorcycleInvoiceAvailable(ctx, current, "caja");
       if (current.type === "RECIBO") await assertMotorcycleAdvanceAvailable(ctx, current);
       ctx.ensure(
         current.cashSession?.status === "ABIERTO",

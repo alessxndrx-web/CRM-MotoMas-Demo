@@ -2,7 +2,7 @@
 
 ## Activación y revisión
 
-Aplica `20261221000300_operational_posting` y `20261221000400_operational_posting_details` antes de desplegar. Con `ENABLE_AUTO_POSTING=false` se conserva la operación previa y los asientos ya registrados. `ENABLE_AUTO_POSTING=true` con `AUTO_POSTING_MODE=preview` registra vistas previas sin modificar el mayor ni crear cartera. En Revisión y aprobaciones, Contabilidad puede inspeccionar los renglones y reprocesar una operación después de completar su configuración.
+Aplica `20261221000300_operational_posting`, `20261221000400_operational_posting_details` y `20261221000500_pos_purchase_replay` antes de desplegar. Con `ENABLE_AUTO_POSTING=false` se conservan los procesos anteriores de operaciones nuevas. Los movimientos que dependen de operaciones contables existentes quedan registrados como pendientes de revisión. `ENABLE_AUTO_POSTING=true` con `AUTO_POSTING_MODE=preview` registra vistas previas sin modificar el mayor ni crear cartera. En Revisión y aprobaciones, Contabilidad puede filtrar pendientes, navegar el historial y reprocesar una operación de forma explícita.
 
 `AUTO_POSTING_MODE=transition` registra `PENDING_POSTING` si falta una regla o condición. `AUTO_POSTING_MODE=strict` revierte íntegramente la operación en ese caso. Apagar la automatización requiere `ENABLE_AUTO_POSTING=false` y reiniciar. La base conserva las migraciones, los estados y los asientos existentes.
 
@@ -22,6 +22,21 @@ Un anticipo de Caja debe estar contabilizado a pasivo, en la moneda funcional, c
 | Cierre | `POS_SHIFT_CLOSE:<id>` | Reconoce el sobrante o faltante del arqueo. Un cierre cuadrado se registra sin asiento. |
 
 Los mapas se configuran en Contabilidad → Configuración contable, con eventos propios por línea de negocio. Las ventas del POS conservan su sesión, turno y bodega. Las compras y ventas del mostrador usan NIO como moneda de origen. El costo de venta de repuestos continúa dependiendo del proceso de costeo de inventario.
+
+Con automatización activa, el checkout valida el precio y el IVA del catálogo en el servidor. Un ajuste de precio o descuento requiere una sesión interna de Administrador o Gerente con alcance de sucursal, además de la sesión del operador POS y un motivo auditado. El IVA se calcula con la regla de catálogo. `POS_ENFORCE_CATALOG_PRICING=true` conserva ese control cuando se apaga la contabilización. Una devolución a proveedor consume lotes en orden de recepción y compensa las cuentas y el costo histórico registrados. Las recepciones previas sin desglose verificable entran en conciliación. La huella de la solicitud queda guardada en la bitácora de compra para deduplicar recepciones y devoluciones.
+
+## Correcciones y conciliación
+
+- Si una entrega y su factura automática requieren revertirse, Contabilidad abre el historial, confirma el retorno físico e indica el motivo. Las aplicaciones activas de cartera deben revertirse antes. El asiento, el documento y la cartera se compensan juntos. La moto queda asignada a la venta original para corregir la entrega. Una nueva entrega crea una factura con número distinto. Una factura previamente cobrada en Caja requiere conciliar el reembolso en Caja antes de corregir su entrega.
+- Una devolución POS histórica sin operación se puede recuperar por su número desde **Configuración contable**, si la venta de origen tiene registro contable. La pantalla también permite documentar condiciones y tasa histórica para ventas previas incompletas. La regularización prepara una vista previa para revisión.
+- El resumen de Documentos, Gastos, Planilla y Bancos presenta importes separados por moneda. Una posición de cartera en moneda funcional solo se publica cuando todas las obligaciones abiertas tienen base histórica suficiente. La aplicación de cobros sigue respetando la moneda de origen.
+
+## Compuerta de despliegue
+
+1. Ejecuta `npm run check:erp-rollout` con el entorno de staging. Confirma en el ingreso que la cabecera indicada por `AUTH_LOGIN_IP_HEADER` se sobrescribe con la IP del cliente. Tras la ventana de ocho horas del despliegue de sesiones, fija `AUTH_ALLOW_LEGACY_SESSION=false`.
+2. Ejecuta `npm run verify`, los smoke de Fases 1 y 2, y `npm run e2e:erp-roles` con una base descartable. El E2E verifica los nueve accesos y las descargas de factura y cotización por rol y sucursal. `smoke:crm-int2` verifica permisos delegados.
+3. Revisa en staging las cuatro descargas con contenido representativo de cada sucursal y concilia ambos lados de movimientos de prueba, incluidos reversos y devoluciones. Mantén `AUTO_POSTING_MODE=preview` hasta completar esa validación.
+4. Con `STORAGE_ADAPTER=object-mirror`, realiza el ensayo de carga, lectura y contingencia en el bucket privado elegido. `smoke:storage` ejercita PostgreSQL y un transporte de objetos simulado. Mantén `STORAGE_ADAPTER=postgres` hasta validar el bucket.
 
 ## Cambio histórico y documentos
 

@@ -54,9 +54,11 @@ export const postingSourceTypes = [
    */
   "VAT_SETTLEMENT",
   "MOTO_SALE",
+  "MOTO_SALE_COST",
   "POS_SALE",
   "POS_RETURN",
   "POS_RECEIPT",
+  "POS_PURCHASE_RETURN",
   "POS_SHIFT_CLOSE",
 ] as const;
 
@@ -130,7 +132,7 @@ export function postingIdempotencyKey(request: {
  */
 export type PostingComponentAmount = {
   component: PostingComponentValue;
-  amount: number;
+  amount: number | string;
   concept?: string | null;
 };
 

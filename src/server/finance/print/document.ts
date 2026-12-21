@@ -8,6 +8,9 @@ export type PrintDocument = {
   note?: string;
 };
 
+export const MAX_PRINT_LINES = 200;
+export const MAX_PRINT_FIELDS = 100;
+
 export function escapePrintHtml(value: unknown) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 }
@@ -106,6 +109,13 @@ export async function renderPdf(data: PrintDocument) {
 }
 
 export async function printResponse(request: Request, data: PrintDocument) {
+  const textValues = [data.title, data.reference, data.note ?? "", ...data.fields.flat(), ...(data.lines ?? []).flat()];
+  if (data.fields.length > MAX_PRINT_FIELDS || (data.lines?.length ?? 0) > MAX_PRINT_LINES ||
+      textValues.some((value) => value.length > 2_000)) {
+    return new Response("El documento excede el tamaño permitido para imprimir. Consulta el detalle en su ficha.", {
+      status: 422, headers,
+    });
+  }
   if (new URL(request.url).searchParams.get("format") === "pdf") {
     try {
       const bytes = await renderPdf(data);

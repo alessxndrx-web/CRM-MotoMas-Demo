@@ -27,6 +27,9 @@ export async function loginAction(input: {
   if (!email || !password) {
     return { ok: false, error: "Ingresa tu correo y contraseña." };
   }
+  if (email.length > 254 || password.length > 1024) {
+    return { ok: false, error: "Correo o contraseña incorrectos." };
+  }
 
   let user;
   try {

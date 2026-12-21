@@ -10,6 +10,7 @@
     "knip": "knip --no-config-hints",
     "theme:palette": "node tools/theme/palette.mjs",
     "verify": "tsc --noEmit && eslint . && next build && knip --no-config-hints",
+    "check:erp-rollout": "node --env-file-if-exists=.env tools/check-erp-rollout.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",

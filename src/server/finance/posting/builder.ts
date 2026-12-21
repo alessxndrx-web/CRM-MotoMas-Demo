@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { roundFinancialMoney } from "@/server/finance/money";
 import type { ResolvedPostingAccounts } from "@/server/finance/posting/mapping";
 import type {
@@ -26,11 +27,8 @@ import type {
  * originate from a validated mapping, so the balance check downstream is a
  * safety net rather than the only defence.
  *
- * Arithmetic domain: numbers, not Decimal. Every amount is bounded to
- * `Decimal(12,2)` before it arrives, so the values are exact as doubles and
- * `roundFinancialMoney` absorbs the representation epsilon — the same decision
- * TD-01 and FF1.1-B documented, so the whole financial layer computes money one
- * way instead of two.
+ * Sum normalized monetary components in Decimal. The draft keeps the existing
+ * numeric presentation contract for previews and reports.
  */
 
 export function buildJournalDraft(
@@ -38,14 +36,17 @@ export function buildJournalDraft(
   accounts: Map<PostingComponentValue, ResolvedPostingAccounts>,
 ): PostingJournalDraft {
   const lines: PostingLineDraft[] = [];
+  let total = new Prisma.Decimal(0);
   let position = 0;
 
   for (const component of plan.components) {
-    const amount = roundFinancialMoney(component.amount);
+    const exactAmount = new Prisma.Decimal(component.amount).toDecimalPlaces(2);
+    const amount = exactAmount.toNumber();
     // A zero component is not an error: an event may legitimately carry a
     // retention of zero. It simply produces no line, because a zero-value line
     // is noise in a ledger.
     if (amount === 0) continue;
+    total = total.plus(exactAmount);
 
     const mapping = accounts.get(component.component);
     if (!mapping) {
@@ -81,12 +82,8 @@ export function buildJournalDraft(
 
   return {
     lines,
-    debitTotal: roundFinancialMoney(
-      lines.reduce((sum, line) => sum + line.debit, 0),
-    ),
-    creditTotal: roundFinancialMoney(
-      lines.reduce((sum, line) => sum + line.credit, 0),
-    ),
+    debitTotal: total.toNumber(),
+    creditTotal: total.toNumber(),
   };
 }
 

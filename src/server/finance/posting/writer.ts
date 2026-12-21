@@ -80,8 +80,8 @@ export async function writePosting(
     lines: draft.lines.map((line) => ({
       accountId: line.accountId,
       concept: line.concept,
-      debit: new Prisma.Decimal(line.debit),
-      credit: new Prisma.Decimal(line.credit),
+      debit: new Prisma.Decimal(line.debit.toFixed(2)),
+      credit: new Prisma.Decimal(line.credit.toFixed(2)),
       position: line.position,
     })),
   });

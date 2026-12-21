@@ -131,6 +131,7 @@ export function SalesDbPanel({
           subtotal: String(form.get("financialSubtotal")),
           currency: String(form.get("financialCurrency")),
           taxRuleId: String(form.get("taxRuleId") ?? ""),
+          taxExemptionReason: String(form.get("taxExemptionReason") ?? ""),
           payerThirdPartyId: String(form.get("payerThirdPartyId") ?? ""),
           dueDate: String(form.get("financialDueDate") ?? ""),
         } : undefined,
@@ -274,9 +275,12 @@ export function SalesDbPanel({
                         <select className={selectClass} name="financialCurrency"><option value="NIO">C$ (NIO)</option><option value="USD">US$ (USD)</option></select>
                       </Field>
                       <Field label="IVA">
-                        <select className={selectClass} name="taxRuleId"><option value="">Sin impuesto</option>
+                        <select className={selectClass} name="taxRuleId"><option value="">Exención documentada</option>
                           {financeOptions.taxes.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
                         </select>
+                      </Field>
+                      <Field label="Motivo de exención, si aplica">
+                        <input className={selectClass} name="taxExemptionReason" maxLength={500} />
                       </Field>
                       <Field label="Pagador contractual">
                         <select className={selectClass} name="payerThirdPartyId"><option value="">Cliente</option>

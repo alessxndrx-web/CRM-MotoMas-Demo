@@ -9,10 +9,12 @@ import { GET } from "@/app/api/finance/crm-document/[id]/route";
 import { createPosSessionToken, createSessionToken, POS_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/server/auth/session";
 import { cancelCashDocumentAction, issueCashDocumentAction } from "@/server/caja/actions";
 import { getPrisma } from "@/server/db/prisma";
-import { retryOperationalPosting } from "@/server/finance/automation/actions";
+import { retryOperationalPosting, reverseMotorcycleDeliveryAction } from "@/server/finance/automation/actions";
+import { getReceivablePartyPosition } from "@/server/finance/receivables/service";
+import { createDocument as createReceivable } from "@/server/finance/receivables/repository";
 import { officialCurrencyConversion } from "@/server/finance/official-exchange";
 import { createSale, markSaleDelivered } from "@/server/operations/actions";
-import { checkoutPosSaleAction, receivePosPurchaseOrderAction } from "@/server/pos/actions";
+import { checkoutPosSaleAction, receivePosPurchaseOrderAction, returnPosPurchaseOrderAction } from "@/server/pos/actions";
 import { closePosCashShiftAction } from "@/server/pos/cash-actions";
 import { returnPosSaleAction } from "@/server/pos/return-actions";
 
@@ -120,12 +122,25 @@ try {
   cookies[POS_SESSION_COOKIE_NAME] = await createPosSessionToken({ operatorId: operator.id, auditUserId: admin.id, username: operator.username,
     branchId: branch.id, branchCode: branch.code, branchName: branch.name, sessionVersion: operator.sessionVersion });
   const warehouse = await db.posWarehouse.create({ data: { branchId: branch.id, code: tag, name: "Bodega de prueba" } });
-  const product = await db.posProduct.create({ data: { sku: tag, name: "Repuesto de prueba", unitPrice: 100 } });
+  const product = await db.posProduct.create({ data: { sku: tag, name: "Repuesto de prueba", unitPrice: 100, defaultTaxRate: 15 } });
   await db.posInventory.create({ data: { warehouseId: warehouse.id, productId: product.id, quantity: 5 } });
   const shift = await db.posCashShift.create({ data: { branchId: branch.id, operatorId: operator.id, openedByUserId: admin.id, openingFloat: 500 } });
   const checkout = { idempotencyKey: randomUUID(), warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 1, unitPrice: 100, tax: 15 }], payments: [{ method: "EFECTIVO", amount: 115 }] };
   const posSale = unwrap<{ saleId: string }>(await checkoutPosSaleAction(checkout));
   assert.equal(unwrap<{ saleId: string }>(await checkoutPosSaleAction(checkout)).saleId, posSale.saleId);
+  assert.equal((await checkoutPosSaleAction({ ...checkout, notes: "Contenido distinto" })).ok, false);
+  const otherCashier = await db.user.create({ data: { email: `${tag}-cashier@test.invalid`, name: "Cajero de prueba",
+    role: "CAJERO", passwordHash: "smoke", branchId: branch.id } });
+  const other = await db.posOperator.create({ data: { username: `${tag}-replay`, passwordHash: "smoke", userId: otherCashier.id, branchId: branch.id } });
+  const originalPosCookie = cookies[POS_SESSION_COOKIE_NAME];
+  cookies[POS_SESSION_COOKIE_NAME] = await createPosSessionToken({ operatorId: other.id, auditUserId: otherCashier.id, username: other.username,
+    branchId: branch.id, branchCode: branch.code, branchName: branch.name, sessionVersion: other.sessionVersion });
+  const unauthorizedReplay = await checkoutPosSaleAction(checkout);
+  assert.ok(!unauthorizedReplay.ok && unauthorizedReplay.error.includes("clave de reintento"));
+  cookies[POS_SESSION_COOKIE_NAME] = originalPosCookie;
+  assert.equal((await checkoutPosSaleAction({ ...checkout, idempotencyKey: randomUUID(),
+    lines: [{ ...checkout.lines[0], tax: 0 }], payments: [{ method: "EFECTIVO", amount: 100 }],
+  })).ok, false);
   const posEntry = await balance(`POS_SALE:${posSale.saleId}`);
   const item = await db.posSaleItem.findFirstOrThrow({ where: { saleId: posSale.saleId } });
   const refund = { idempotencyKey: randomUUID(), saleId: posSale.saleId, warehouseId: warehouse.id, reason: "Devolución de prueba", lines: [{ saleItemId: item.id, quantity: 1 }] };
@@ -137,6 +152,40 @@ try {
       .reduce((sum, line) => sum.plus(line.debit).minus(line.credit), new Prisma.Decimal(0));
     assert.ok(net(posEntry.lines).plus(net(reverse.lines)).equals(0));
   }
+  const rollbackSale = unwrap<{ saleId: string }>(await checkoutPosSaleAction({ ...checkout, idempotencyKey: randomUUID() }));
+  const rollbackItem = await db.posSaleItem.findFirstOrThrow({ where: { saleId: rollbackSale.saleId } });
+  process.env.ENABLE_AUTO_POSTING = "false";
+  const rollbackReturn = unwrap<{ returnId: string }>(await returnPosSaleAction({
+    ...refund, idempotencyKey: randomUUID(), saleId: rollbackSale.saleId, lines: [{ saleItemId: rollbackItem.id, quantity: 1 }],
+  }));
+  const rollbackKey = `POS_RETURN:${rollbackReturn.returnId}`;
+  assert.equal((await db.operationalPosting.findUniqueOrThrow({ where: { key: rollbackKey } })).status, "PENDING_POSTING");
+  unwrap(await retryOperationalPosting(rollbackKey));
+  await balance(rollbackKey);
+  process.env.ENABLE_AUTO_POSTING = "true";
+  console.log("OK devolución después de apagar el flag queda registrada y se reprocesa sin afectar ventas");
+
+  const fractional = await db.posProduct.create({ data: { sku: `${tag}-frac`, name: "Redondeo", unitPrice: 34 } });
+  await db.posInventory.create({ data: { warehouseId: warehouse.id, productId: fractional.id, quantity: 3 } });
+  const discounted = { ...checkout, idempotencyKey: randomUUID(),
+    lines: [{ productId: fractional.id, quantity: 3, unitPrice: 34, discount: 1.99, tax: 0 }],
+    payments: [{ method: "EFECTIVO", amount: 100.01 }],
+  };
+  assert.equal((await checkoutPosSaleAction(discounted)).ok, false);
+  const partial = unwrap<{ saleId: string }>(await checkoutPosSaleAction({
+    ...discounted, pricingOverrideEvidence: "Descuento autorizado en prueba",
+  }));
+  assert.equal(await db.userAuditLog.count({ where: { action: "POS_PRICING_OVERRIDE", targetId: partial.saleId, actorUserId: admin.id } }), 1);
+  const partialItem = await db.posSaleItem.findFirstOrThrow({ where: { saleId: partial.saleId } });
+  let refunded = new Prisma.Decimal(0);
+  for (let part = 0; part < 3; part++) {
+    const response = unwrap<{ cashRefunded: number; returnId: string }>(await returnPosSaleAction({
+      ...refund, idempotencyKey: randomUUID(), saleId: partial.saleId, lines: [{ saleItemId: partialItem.id, quantity: 1 }],
+    }));
+    refunded = refunded.plus(response.cashRefunded);
+    await balance(`POS_RETURN:${response.returnId}`);
+  }
+  assert.equal(refunded.toFixed(2), "100.01");
   unwrap(await closePosCashShiftAction({ shiftId: shift.id, countedCash: 500 }));
   assert.equal((await db.operationalPosting.findUniqueOrThrow({ where: { key: `POS_SHIFT_CLOSE:${shift.id}` } })).status, "NO_MOVEMENT");
   console.log("OK venta y devolución POS con reverso neto, reintentos y arqueo cuadrado sin asiento en cero");
@@ -161,6 +210,16 @@ try {
   unwrap(await retryOperationalPosting(receiptKey));
   await balance(receiptKey);
   assert.equal((await db.posInventory.findUniqueOrThrow({ where: { warehouseId_productId: { warehouseId: warehouse.id, productId: product.id } } })).quantity.toNumber(), 8);
+  const purchaseReturn = { orderId: purchase.id, returnId: randomUUID(), warehouseId: warehouse.id, reason: "Devolución de prueba",
+    lines: [{ itemId: purchase.items[0].id, quantity: 1 }] };
+  unwrap(await returnPosPurchaseOrderAction(purchaseReturn));
+  unwrap(await returnPosPurchaseOrderAction(purchaseReturn));
+  assert.equal((await returnPosPurchaseOrderAction({ ...purchaseReturn, reason: "Datos diferentes" })).ok, false);
+  assert.equal((await db.posInventory.findUniqueOrThrow({ where: { warehouseId_productId: { warehouseId: warehouse.id, productId: product.id } } })).quantity.toNumber(), 7);
+  const vendorReturn = await db.operationalPosting.findFirstOrThrow({ where: { branchId: branch.id, sourceType: "POS_PURCHASE_RETURN" } });
+  const supplierReverse = await balance(vendorReturn.key);
+  assert.ok(supplierReverse.lines.some((line) => line.accountId === inventory.id && line.credit.equals(10)));
+  assert.ok(supplierReverse.lines.some((line) => line.accountId === payable.id && line.debit.equals(10)));
   console.log("OK recepción POS: rechazo atómico estricto, pendiente en transición y reproceso sin duplicar existencias");
 
   async function checkPdf(id: string, kind: string) {
@@ -228,6 +287,46 @@ try {
   assert.match(invoiceText, /<dt>Total<\/dt><dd>115\.00 NIO<\/dd>/);
   assert.match(invoiceText, /<dt>Anticipo aplicado<\/dt><dd>20\.00 NIO<\/dd>/);
   assert.match(invoiceText, /<dt>Saldo al emitir<\/dt><dd>95\.00 NIO<\/dd>/);
+  const reversal = new FormData();
+  reversal.set("saleId", reservedSale.saleId);
+  reversal.set("physicalReturn", "on");
+  reversal.set("reason", "Retorno físico en prueba local");
+  const reversalResults = await Promise.all([reverseMotorcycleDeliveryAction(reversal), reverseMotorcycleDeliveryAction(reversal)]);
+  const [firstReversal, secondReversal] = reversalResults.map((result) => {
+    assert.ok(result.ok);
+    return result.data.reversalEntryId;
+  });
+  assert.equal(firstReversal, secondReversal);
+  assert.ok((await db.receivableDocument.findUniqueOrThrow({ where: { id: reservedDebt.id } })).cancelledAt);
+  assert.equal((await db.motorcycleUnit.findUniqueOrThrow({ where: { id: reservedUnit.id } })).status, "SOLD");
+  unwrap(await markSaleDelivered({ saleId: reservedSale.saleId }));
+  await balance(reservedKey);
+  assert.equal(await db.postingRecord.count({ where: { activeIdempotencyKey: reservedKey } }), 1);
+  const position = await getReceivablePartyPosition({ customerId: customer.id });
+  assert.ok(position.ok);
+  assert.equal(position.data.functionalOutstanding?.amount, "95.00");
+  await db.$transaction(async (tx) => {
+    const foreignInvoice = await tx.accountingDocument.create({ data: {
+      branchId: branch.id, customerId: customer.id, thirdPartyName: customer.name,
+      documentNumber: `USD-${tag}`, type: "FACTURA", status: "CONTABILIZADO", origin: "CONTABILIDAD",
+      concept: "Base histórica de prueba", subtotal: 100, total: 100, currency: "USD", createdByUserId: admin.id, documentDate: date,
+    } });
+    const foreignDebt = await createReceivable(tx, {
+      origin: "CONTABILIDAD", accountingDocumentId: foreignInvoice.id, branchId: branch.id,
+      customerId: customer.id, partyName: customer.name, documentNumber: foreignInvoice.documentNumber,
+      issuedAt: date, originalAmount: foreignInvoice.total, currency: "USD", createdByUserId: admin.id,
+    });
+    await tx.crmReceivableBasis.create({ data: {
+      receivableId: foreignDebt.id, accountId: ar.id, currency: "USD", exchangeRate: "36.6243",
+      carryingAmount: "3662.43", asOf: date, evidence: "Tasa histórica sintética", approvedById: admin.id,
+    } });
+  });
+  const mixed = await getReceivablePartyPosition({ customerId: customer.id });
+  assert.ok(mixed.ok);
+  assert.equal(mixed.data.outstandingBalance, null);
+  assert.equal(mixed.data.byCurrency.length, 2);
+  assert.equal(mixed.data.functionalOutstanding?.amount, "3757.43");
+  console.log("OK cartera por moneda y valor funcional con base histórica");
   console.log("OK anticipo de reserva conciliado, protegido y aplicado una sola vez a la factura y CxC del cliente");
 
   const seller = await db.user.create({ data: { email: `${tag}-seller@test.invalid`, name: "Vendedor de prueba", role: "VENDEDOR", passwordHash: "smoke", branchId: branch.id } });
@@ -247,7 +346,7 @@ try {
   const second = unwrap<{ saleId: string }>(await createSale({ customerId: customer.id, motorcycleUnitId: (await createUnit("OFF")).id, type: "CONTADO" }));
   unwrap(await markSaleDelivered({ saleId: second.saleId }));
   assert.equal(await db.operationalPosting.count({ where: { key: `MOTO_SALE:${second.saleId}` } }), 0);
-  assert.equal(await db.receivableDocument.count({ where: { branchId: branch.id } }), 2);
+  assert.equal(await db.receivableDocument.count({ where: { branchId: branch.id, cancelledAt: null } }), 3);
   console.log("OK bandera apagada mantiene operación y registros previamente contabilizados");
 } finally {
   await db.$disconnect();

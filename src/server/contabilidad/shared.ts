@@ -696,8 +696,7 @@ export type ContabilidadDashboardSummaryDTO = {
   pendingPostingCount: number;
   pendingReconciliationCount: number;
   cancelledDocumentCount: number;
-  documentTotal: number;
-  retentionTotal: number;
+  documentTotalsByCurrency: { currency: string | null; total: string; retentions: string }[];
   journalEntryCount: number;
   unbalancedDraftEntryCount: number;
   journalDebitTotal: number;
@@ -705,10 +704,10 @@ export type ContabilidadDashboardSummaryDTO = {
   journalDifference: number;
   voucherCount: number;
   expenseCount: number;
-  expenseTotal: number;
+  expenseTotalsByCurrency: { currency: string | null; amount: string }[];
   pendingExpenseReviewCount: number;
-  payrollNetTotal: number;
-  bankBalanceTotal: number;
+  payrollTotalsByCurrency: { currency: string | null; amount: string }[];
+  bankTotalsByCurrency: { currency: string | null; amount: string }[];
   pendingReconciliationItems: number;
   openClosingCount: number;
   /** Only for Admin, Contador and (own branch) Gerente. */

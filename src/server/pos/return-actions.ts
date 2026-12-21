@@ -6,12 +6,13 @@ import { revalidatePath } from "next/cache";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
 import { isFinancialRuleError } from "@/server/finance/errors";
 import { accountForPosReturn } from "@/server/pos/use-cases/accounting";
+import { findReturnReplay, replayConflict } from "@/server/pos/use-cases/replay";
 import {
   applyPosInventoryMovement,
   assertWarehouseBelongsToBranch,
 } from "@/server/pos/actions";
 import { getCurrentPosSession } from "@/server/pos/auth";
-import { roundPosMoney, type PosReturnErrorCode } from "@/server/pos/shared";
+import type { PosReturnErrorCode } from "@/server/pos/shared";
 
 /**
  * Patch DEV-A — la devolución de un cliente en el mostrador.
@@ -143,6 +144,8 @@ export async function returnPosSaleAction(input: {
   }
 
   const idempotencyKey = input.idempotencyKey?.trim() || null;
+  const replay = { branchId: auth.branchId, operatorId: auth.operatorId, saleId: input.saleId,
+    warehouseId: input.warehouseId, reason, lines: requested };
 
   try {
     const result = await getPrisma().$transaction(async (tx) => {
@@ -152,17 +155,9 @@ export async function returnPosSaleAction(input: {
        * segundo pago de efectivo. Mismo contrato que el cobro.
        */
       if (idempotencyKey) {
-        const already = await tx.posSaleReturn.findUnique({
-          where: { idempotencyKey },
-          select: { id: true, returnNumber: true, cashRefunded: true },
-        });
-        if (already) {
-          return {
-            returnId: already.id,
-            returnNumber: already.returnNumber,
-            cashRefunded: Number(already.cashRefunded),
-          };
-        }
+        const already = await findReturnReplay(tx, idempotencyKey, replay);
+        if (already === false) throw new PosReturnError(replayConflict);
+        if (already) return already;
       }
 
       /*
@@ -202,12 +197,10 @@ export async function returnPosSaleAction(input: {
       }
 
       // --- El efectivo que esta venta recibió, y lo que ya se reembolsó -----
-      const cashTendered = roundPosMoney(
-        sale.payments
-          .filter((payment) => payment.method === "EFECTIVO")
-          .reduce((sum, payment) => sum + Number(payment.amount), 0),
-      );
-      if (cashTendered <= 0) {
+      const cashTendered = sale.payments
+        .filter((payment) => payment.method === "EFECTIVO")
+        .reduce((sum, payment) => sum.plus(payment.amount), new Prisma.Decimal(0));
+      if (cashTendered.lte(0)) {
         throw new PosReturnError(
           "Esta venta se cobró sin efectivo, así que no hay efectivo que devolver. Para reponer las existencias usa un ajuste de inventario.",
           "CARD_ONLY_SALE",
@@ -218,22 +211,21 @@ export async function returnPosSaleAction(input: {
         where: { saleId: sale.id },
         _sum: { cashRefunded: true },
       });
-      const alreadyRefunded = roundPosMoney(Number(previous._sum.cashRefunded ?? 0));
-      const refundable = roundPosMoney(cashTendered - alreadyRefunded);
+      const alreadyRefunded = previous._sum.cashRefunded ?? new Prisma.Decimal(0);
+      const refundable = cashTendered.minus(alreadyRefunded);
 
       // --- Lo ya devuelto de cada línea, sumando TODAS las devoluciones ------
-      const returnedByItem = new Map<string, number>();
+      const returnedByItem = new Map<string, Prisma.Decimal>();
       const priorItems = await tx.posSaleReturnItem.groupBy({
         by: ["saleItemId"],
         where: { saleItem: { saleId: sale.id } },
         _sum: { quantity: true },
       });
       for (const row of priorItems) {
-        returnedByItem.set(row.saleItemId, Number(row._sum.quantity ?? 0));
+        returnedByItem.set(row.saleItemId, row._sum.quantity ?? new Prisma.Decimal(0));
       }
 
       const byId = new Map(sale.items.map((item) => [item.id, item]));
-      let refundValue = 0;
       const plan: Array<{ saleItemId: string; productId: string; quantity: number }> =
         [];
 
@@ -242,33 +234,35 @@ export async function returnPosSaleAction(input: {
         if (!item) {
           throw new PosReturnError("Una línea no pertenece a esta venta.");
         }
-        const sold = Number(item.quantity);
-        const returned = returnedByItem.get(item.id) ?? 0;
-        const remaining = Math.round((sold - returned) * 1_000) / 1_000;
-        if (line.quantity > remaining) {
+        const returned = returnedByItem.get(item.id) ?? new Prisma.Decimal(0);
+        const remaining = item.quantity.minus(returned);
+        if (remaining.lt(line.quantity)) {
           throw new PosReturnError(
             `De ${item.productSku ?? "ese artículo"} quedan ${remaining} por devolver.`,
             "OVER_RETURN",
           );
         }
 
-        // El valor devuelto es proporcional al total **que esa línea registró**.
-        // No es una fórmula nueva: es el importe de la venta, a prorrata.
-        refundValue += (Number(item.total) * line.quantity) / sold;
+        returnedByItem.set(item.id, returned.plus(line.quantity));
         plan.push({
           saleItemId: item.id,
           productId: item.productId,
           quantity: line.quantity,
         });
       }
-      refundValue = roundPosMoney(refundValue);
+      const cumulative = sale.items.reduce((sum, item) => {
+        const quantity = returnedByItem.get(item.id);
+        return quantity ? sum.plus(item.total.times(quantity).div(item.quantity).toDecimalPlaces(2)) : sum;
+      }, new Prisma.Decimal(0));
+      const refund = cumulative.minus(alreadyRefunded);
+      const refundValue = refund.toNumber();
 
       /*
        * **Se rechaza entera, no se recorta.** Recortar dejaría mercancía devuelta
        * y dinero sin devolver, sin nada que lo registre. El cajero decide qué
        * hacer con esa diferencia; el sistema no la esconde.
        */
-      if (refundValue > refundable) {
+      if (refund.lt(0) || refund.gt(refundable)) {
         throw new PosReturnError(
           `Esta venta solo admite ${refundable.toFixed(2)} de devolución en efectivo: recibió ${cashTendered.toFixed(2)} y ya se devolvieron ${alreadyRefunded.toFixed(2)}.`,
           "CASH_CAP_EXCEEDED",
@@ -316,7 +310,7 @@ export async function returnPosSaleAction(input: {
           warehouseId: input.warehouseId,
           operatorId: auth.operatorId,
           reason,
-          cashRefunded: new Prisma.Decimal(refundValue),
+          cashRefunded: refund,
           createdByUserId: auth.userId,
           items: {
             create: plan.map((line) => ({
@@ -354,7 +348,7 @@ export async function returnPosSaleAction(input: {
           data: {
             shiftId,
             type: "SALIDA",
-            amount: new Prisma.Decimal(refundValue),
+            amount: refund,
             reason: `Devolución ${created.returnNumber}`,
             createdByUserId: auth.userId,
             saleReturnId: created.id,
@@ -386,18 +380,9 @@ export async function returnPosSaleAction(input: {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      const winner = await getPrisma().posSaleReturn.findUnique({
-        where: { idempotencyKey },
-        select: { id: true, returnNumber: true, cashRefunded: true },
-      });
-      if (winner) {
-        return {
-          ok: true,
-          returnId: winner.id,
-          returnNumber: winner.returnNumber,
-          cashRefunded: Number(winner.cashRefunded),
-        };
-      }
+      const winner = await findReturnReplay(getPrisma(), idempotencyKey, replay);
+      if (winner === false) return { ok: false, error: replayConflict };
+      if (winner) return { ok: true, ...winner };
     }
 
     if (error instanceof PosReturnError) {

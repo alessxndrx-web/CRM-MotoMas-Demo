@@ -20,7 +20,7 @@ export async function getCurrentUserSession(): Promise<SessionPayload | null> {
   const token = store.get(SESSION_COOKIE_NAME)?.value;
   const payload = await verifySessionToken(token);
   if (!payload) return null;
-  if (!isDatabaseConfigured()) return payload;
+  if (!isDatabaseConfigured()) return process.env.NODE_ENV === "production" ? null : payload;
 
   try {
     const user = await getPrisma().user.findUnique({

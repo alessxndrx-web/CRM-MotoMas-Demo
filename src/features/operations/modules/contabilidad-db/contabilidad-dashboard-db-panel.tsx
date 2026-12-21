@@ -78,15 +78,12 @@ export function ContabilidadDashboardDbPanel({
               <ContaTotal label="Por contabilizar" value={summary.pendingPostingCount} />
               <ContaTotal label="Por conciliar" value={summary.pendingReconciliationCount} />
               <ContaTotal label="Anulados" value={summary.cancelledDocumentCount} />
-              <ContaTotal
-                emphasis
-                label="Total facturado"
-                value={formatContaAmount(summary.documentTotal)}
-              />
-              <ContaTotal
-                label="Retenciones"
-                value={formatContaAmount(summary.retentionTotal)}
-              />
+              {summary.documentTotalsByCurrency.map(({ currency, total, retentions }) => (
+                <div className="grid gap-2" key={currency ?? "historica"}>
+                  <ContaTotal emphasis label={`Total facturado · ${currency ?? "Moneda sin registrar"}`} value={total} />
+                  <ContaTotal label={`Retenciones · ${currency ?? "Moneda sin registrar"}`} value={retentions} />
+                </div>
+              ))}
             </div>
           </div>
 
@@ -115,29 +112,22 @@ export function ContabilidadDashboardDbPanel({
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <ContaTotal label="Comprobantes" value={summary.voucherCount} />
               <ContaTotal label="Gastos" value={summary.expenseCount} />
-              <ContaTotal
-                label="Total gastos"
-                value={formatContaAmount(summary.expenseTotal)}
-              />
+              {summary.expenseTotalsByCurrency.map(({ currency, amount }) =>
+                <ContaTotal key={currency ?? "histórica"} label={`Total gastos · ${currency ?? "Sin moneda registrada"}`} value={amount} />)}
               <ContaTotal
                 label="Gastos por revisar"
                 value={summary.pendingExpenseReviewCount}
               />
-              <ContaTotal
-                emphasis
-                label="Planilla neta"
-                value={formatContaAmount(summary.payrollNetTotal)}
-              />
+              {summary.payrollTotalsByCurrency.map(({ currency, amount }) =>
+                <ContaTotal key={currency ?? "histórica"} emphasis label={`Planilla neta · ${currency ?? "Sin moneda registrada"}`} value={amount} />)}
             </div>
           </div>
 
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Bancos y cierres</h3>
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <ContaTotal
-                label="Saldo bancario"
-                value={formatContaAmount(summary.bankBalanceTotal)}
-              />
+              {summary.bankTotalsByCurrency.map(({ currency, amount }) =>
+                <ContaTotal key={currency ?? "histórica"} label={`Saldo bancario · ${currency ?? "Sin moneda registrada"}`} value={amount} />)}
               <ContaTotal
                 label="Conciliaciones pendientes"
                 value={summary.pendingReconciliationItems}

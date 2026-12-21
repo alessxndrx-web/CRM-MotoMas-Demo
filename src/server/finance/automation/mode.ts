@@ -5,3 +5,7 @@ export function autoPostingMode(): AutoPostingMode {
   const mode = process.env.AUTO_POSTING_MODE;
   return mode === "strict" || mode === "transition" ? mode : "preview";
 }
+
+export function enforcePosCatalogPricing() {
+  return process.env.POS_ENFORCE_CATALOG_PRICING === "true" || autoPostingMode() !== "off";
+}

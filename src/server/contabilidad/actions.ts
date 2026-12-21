@@ -1229,7 +1229,7 @@ export async function postAccountingDocumentAction(input: {
         document.status === "REVISADO",
         "Contabilizar requiere que el documento esté revisado.",
       );
-      await assertMotorcycleInvoiceAvailable(ctx, document);
+      await assertMotorcycleInvoiceAvailable(ctx, document, "accounting");
 
       // Guarded update: the status is re-checked in the WHERE, so two
       // concurrent postings cannot both win. This is the 4.0S-C1 guard, kept

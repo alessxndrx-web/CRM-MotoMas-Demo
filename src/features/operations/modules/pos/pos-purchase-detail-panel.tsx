@@ -97,6 +97,7 @@ export function PosPurchaseDetailPanel({
   const [receiveDraft, setReceiveDraft] = useState<LineDraft>({});
   const [returnDraft, setReturnDraft] = useState<LineDraft>({});
   const receipt = useRef<{ id: string; signature: string } | null>(null);
+  const supplierReturn = useRef<{ id: string; signature: string } | null>(null);
 
   function run(operation: () => Promise<{ ok: boolean; error?: string }>) {
     setError(null);
@@ -112,6 +113,7 @@ export function PosPurchaseDetailPanel({
       setReceiveDraft({});
       setReturnDraft({});
       receipt.current = null;
+      supplierReturn.current = null;
       setNotice("Operación registrada.");
       router.refresh();
     });
@@ -460,16 +462,15 @@ export function PosPurchaseDetailPanel({
           <div className="mt-4">
             <Button
               disabled={pending || !warehouseId}
-              onClick={() =>
-                run(() =>
-                  returnPosPurchaseOrderAction({
-                    orderId: order.id,
-                    warehouseId,
-                    reason,
-                    lines: collect(returnDraft),
-                  }),
-                )
-              }
+              onClick={() => {
+                const input = { orderId: order.id, warehouseId, reason, lines: collect(returnDraft) };
+                const signature = JSON.stringify(input);
+                if (supplierReturn.current?.signature !== signature) {
+                  supplierReturn.current = { id: crypto.randomUUID(), signature };
+                }
+                const returnId = supplierReturn.current.id;
+                run(() => returnPosPurchaseOrderAction({ ...input, returnId }));
+              }}
               size="sm"
             >
               Confirmar devolución

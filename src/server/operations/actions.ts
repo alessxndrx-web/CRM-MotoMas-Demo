@@ -1106,8 +1106,14 @@ export async function markSaleDelivered(input: {
     const mode = autoPostingMode();
     const delivered = await prisma.$transaction(async (tx) => {
       const moved = await deliverSaleInTransaction(tx, sale, session.uid);
-      if (moved && mode !== "off") {
-        await processMotorcycleSaleFinance(tx, { userId: session.uid, role: session.roleEnum }, mode, sale.id, "RECOGNITION");
+      if (moved) {
+        const configured = mode !== "off" || Boolean(await tx.motorcycleSaleFinance.findUnique({
+          where: { saleId: sale.id }, select: { saleId: true },
+        }));
+        if (configured) {
+          await processMotorcycleSaleFinance(tx, { userId: session.uid, role: session.roleEnum },
+            mode === "off" ? "deferred" : mode, sale.id, "RECOGNITION");
+        }
       }
       return moved;
     });

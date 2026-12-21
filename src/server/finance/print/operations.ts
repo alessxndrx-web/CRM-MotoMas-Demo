@@ -5,7 +5,7 @@ import { getCurrentUserSession } from "@/server/auth/context";
 import { GLOBAL_BRANCH_ID } from "@/server/auth/roles";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
 import { getQuoteForFile } from "@/server/expedientes/queries";
-import { printResponse } from "@/server/finance/print/document";
+import { MAX_PRINT_FIELDS, printResponse } from "@/server/finance/print/document";
 import { reservationStatusLabels } from "@/server/operations/shared";
 
 function formatDate(date: Date | string | null) {
@@ -44,8 +44,10 @@ export async function printOperation(request: Request, kind: string, id: string)
     const reservation = await db.reservation.findFirst({ where: { id, ...where }, include: {
       branch: { select: { name: true } }, customer: { select: { name: true } },
       motorcycleUnit: { select: { name: true, chassisNumber: true } },
-      paymentProofs: { where: { status: "APROBADO" }, select: { amount: true, currency: true, reference: true } },
-      paymentRequests: { where: { status: "PAGADA" }, select: { amount: true, currency: true, requestNumber: true } },
+      paymentProofs: { where: { status: "APROBADO" }, take: MAX_PRINT_FIELDS + 1,
+        select: { amount: true, currency: true, reference: true } },
+      paymentRequests: { where: { status: "PAGADA" }, take: MAX_PRINT_FIELDS + 1,
+        select: { amount: true, currency: true, requestNumber: true } },
     } });
     if (!reservation) return notFound();
     const payments: [string, string][] = [

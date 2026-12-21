@@ -261,6 +261,7 @@ export type PostingReversalResult = {
 export async function runReversalPipeline(
   ctx: FinancialTransactionContext,
   request: PostingReversalRequest,
+  operationalKey?: string,
 ): Promise<PostingReversalResult> {
   const db: PostingDb & PostingValidatorDb = ctx.tx;
 
@@ -277,7 +278,7 @@ export async function runReversalPipeline(
   const appliedAdvance = record.sourceType === "CASH_DOCUMENT" && await ctx.tx.operationalPosting.findFirst({
     where: { status: "POSTED", sourceDetails: { path: ["advances"], array_contains: [record.sourceId] } }, select: { key: true },
   });
-  if (operation || appliedAdvance) {
+  if ((operation && operation.key !== operationalKey) || appliedAdvance) {
     throw new PostingRequestError("La contabilización está vinculada a una operación. Reviértela mediante el flujo de su documento para conservar inventario y saldos.");
   }
 

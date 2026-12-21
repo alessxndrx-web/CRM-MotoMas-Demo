@@ -15,7 +15,7 @@ type PosEntry = Omit<OperationalFact, "stage" | "currency" | "amounts">;
 async function postPosEntry(
   tx: Prisma.TransactionClient,
   actor: FinancialTransactionActor,
-  mode: Exclude<ReturnType<typeof autoPostingMode>, "off">,
+  mode: Exclude<ReturnType<typeof autoPostingMode>, "off"> | "deferred",
   fact: PosEntry,
   amount: Prisma.Decimal,
   amounts: (convert: (amount: Prisma.Decimal) => Prisma.Decimal, functionalTotal: Prisma.Decimal) => NonNullable<OperationalFact["amounts"]>,
@@ -77,11 +77,12 @@ export async function accountForPosSale(tx: Prisma.TransactionClient, actor: Fin
   });
 }
 
-export async function accountForPosReturn(tx: Prisma.TransactionClient, actor: FinancialTransactionActor, returnId: string) {
-  const mode = autoPostingMode();
-  if (mode === "off") return;
+export async function accountForPosReturn(tx: Prisma.TransactionClient, actor: FinancialTransactionActor, returnId: string, retry = false) {
+  const configuredMode = autoPostingMode();
   const returned = await tx.posSaleReturn.findUniqueOrThrow({ where: { id: returnId }, include: { items: { include: { saleItem: true } } } });
   const original = await tx.operationalPosting.findUnique({ where: { key: `POS_SALE:${returned.saleId}` }, include: { postingRecord: true } });
+  if (configuredMode === "off" && !original) return;
+  const mode = configuredMode === "off" ? retry ? "transition" : "deferred" : configuredMode;
   const fact: PosEntry = {
     event: "POS_DEVOLUCION", sourceType: "POS_RETURN", sourceId: returned.id, branchId: returned.branchId,
     documentDate: returned.createdAt, description: `Devolución POS ${returned.returnNumber}`, sourceDetails: { saleId: returned.saleId },
@@ -130,6 +131,7 @@ export async function accountForPosReturn(tx: Prisma.TransactionClient, actor: F
 
 export async function accountForPosReceipt(tx: Prisma.TransactionClient, actor: FinancialTransactionActor, input: {
   id: string; branchId: string; number: string; receivedAt: Date; subtotal: Prisma.Decimal; tax: Prisma.Decimal;
+  items?: Prisma.InputJsonArray;
 }) {
   const mode = autoPostingMode();
   if (mode === "off") return;
@@ -137,7 +139,7 @@ export async function accountForPosReceipt(tx: Prisma.TransactionClient, actor: 
   return postPosEntry(tx, actor, mode, {
     event: "POS_RECEPCION", sourceType: "POS_RECEIPT", sourceId: input.id, branchId: input.branchId,
     documentDate: input.receivedAt, description: `Recepción POS de orden ${input.number}`,
-    sourceDetails: { number: input.number, subtotal: input.subtotal.toFixed(2), tax: input.tax.toFixed(2) },
+    sourceDetails: { number: input.number, subtotal: input.subtotal.toFixed(2), tax: input.tax.toFixed(2), items: input.items ?? [] },
   }, total, (convert) => ({
     SUBTOTAL: convert(input.subtotal).toFixed(2), IMPUESTO: convert(total).minus(convert(input.subtotal)).toFixed(2),
   }));
@@ -145,9 +147,17 @@ export async function accountForPosReceipt(tx: Prisma.TransactionClient, actor: 
 
 export async function accountForPosShiftClose(tx: Prisma.TransactionClient, actor: FinancialTransactionActor, input: {
   id: string; branchId: string; closedAt: Date; difference: number;
-}) {
-  const mode = autoPostingMode();
-  if (mode === "off") return;
+}, retry = false) {
+  const configuredMode = autoPostingMode();
+  if (configuredMode === "off" && !retry) {
+    if (input.difference === 0) return;
+    const sales = await tx.posSale.findMany({ where: { shiftId: input.id }, select: { id: true } });
+    const tracked = await tx.operationalPosting.findFirst({
+      where: { key: { in: sales.map(({ id }) => `POS_SALE:${id}`) } }, select: { key: true },
+    });
+    if (!tracked) return;
+  }
+  const mode = configuredMode === "off" ? retry ? "transition" : "deferred" : configuredMode;
   const amount = new Prisma.Decimal(input.difference).abs();
   return postPosEntry(tx, actor, mode, {
     event: "POS_CIERRE", sourceType: "POS_SHIFT_CLOSE", sourceId: input.id, branchId: input.branchId,

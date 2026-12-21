@@ -11,11 +11,13 @@ import type { PostingComponentValue } from "@/server/finance/posting/shared";
 import { createDocument as createReceivable } from "@/server/finance/receivables/repository";
 import { financialTransactionContext, type FinancialTransactionActor } from "@/server/finance/transaction";
 import { isSupportedCurrency } from "@/shared/operating-currencies";
+import { unmatchedReservationPayment } from "@/server/operations/use-cases/reservation-finance-evidence";
 
 export type SaleFinancialInput = {
   subtotal: string;
   currency: string;
   taxRuleId?: string;
+  taxExemptionReason?: string;
   payerThirdPartyId?: string;
   dueDate?: string;
 };
@@ -41,6 +43,10 @@ export async function confirmSaleTerms(tx: Prisma.TransactionClient, sale: Sale,
   if (input.taxRuleId && (!rule || !taxRuleIsEffective(rule, day) || (policy?.taxRegime && rule.regime !== policy.taxRegime))) {
     throw new FinancialRuleError("La regla de IVA debe estar vigente y corresponder al régimen configurado.");
   }
+  const exemption = typeof input.taxExemptionReason === "string" ? input.taxExemptionReason.trim() : "";
+  if (!rule && (!exemption || exemption.length > 500)) {
+    throw new FinancialRuleError("Selecciona la regla vigente de IVA o documenta el motivo de la exención.");
+  }
   const payer = input.payerThirdPartyId ? await tx.thirdParty.findFirst({ where: {
     id: input.payerThirdPartyId, branchId: sale.branchId, isActive: true, type: "CLIENTE", customerId: null,
   } }) : null;
@@ -64,12 +70,15 @@ export async function confirmSaleTerms(tx: Prisma.TransactionClient, sale: Sale,
     exchangeEvidence: conversion ? conversion.evidence : null,
     functionalTotal: conversion ? conversion.functionalTotal : null,
   } });
+  if (!rule) await tx.userAuditLog.create({ data: {
+    actorUserId: sale.sellerId, action: "MOTORCYCLE_TAX_EXEMPTION", targetType: "Sale", targetId: sale.id, description: exemption,
+  } });
 }
 
 export async function processMotorcycleSaleFinance(
   tx: Prisma.TransactionClient,
   actor: FinancialTransactionActor,
-  mode: Exclude<AutoPostingMode, "off">,
+  mode: Exclude<AutoPostingMode, "off"> | "deferred",
   saleId: string,
   stage: OperationalFact["stage"],
 ) {
@@ -77,7 +86,6 @@ export async function processMotorcycleSaleFinance(
   const sale = await tx.sale.findUniqueOrThrow({ where: { id: saleId }, include: {
     financeTerms: { include: { taxRule: true } },
     motorcycleUnit: true,
-    accountingDocuments: { where: { type: "FACTURA", status: { not: "ANULADO" } }, select: { id: true } },
   } });
   const terms = sale.financeTerms;
   const documentDate = stage === "RECOGNITION" ? sale.deliveredAt ?? sale.soldAt : sale.soldAt;
@@ -94,6 +102,24 @@ export async function processMotorcycleSaleFinance(
   }
   const rate = terms.exchangeRate;
   const functionalTotal = terms.functionalTotal;
+  const unit = sale.motorcycleUnit;
+  const cost = unit.acquisitionCost && unit.acquisitionCost.gt(0) && unit.acquisitionCurrency &&
+    isSupportedCurrency(unit.acquisitionCurrency) && isSupportedCurrency(terms.functionalCurrency)
+    ? officialCurrencyConversion(unit.acquisitionCost, unit.acquisitionCurrency, terms.functionalCurrency, unit.entryDate)?.functionalTotal
+    : null;
+  const costFact: OperationalFact = {
+    ...fact, sourceType: "MOTO_SALE_COST", description: `Costo de entrega ${sale.saleNumber}`,
+    functionalTotal: cost, amounts: cost ? { COSTO_VENTA: cost.toFixed(2) } : undefined,
+    blockedReason: cost ? undefined : "Confirma el costo de la unidad para descargar inventario.",
+  };
+  const alreadyPosted = stage === "RECOGNITION" && await tx.operationalPosting.findUnique({
+    where: { key: `MOTO_SALE:${saleId}` },
+  });
+  if (alreadyPosted && alreadyPosted.status === "POSTED") {
+    const separate = await tx.operationalPosting.findUnique({ where: { key: `MOTO_SALE_COST:${saleId}` } });
+    if (separate?.status === "PENDING_POSTING") await recordOperationalPosting(ctx, mode, costFact);
+    return alreadyPosted;
+  }
   const cashDocuments = await tx.cashDocument.findMany({
     where: {
       branchId: sale.branchId, type: { in: ["FACTURA", "RECIBO"] }, status: "EMITIDO",
@@ -105,37 +131,39 @@ export async function processMotorcycleSaleFinance(
     include: { payments: true },
   });
   const invoices = cashDocuments.filter((document) => document.type === "FACTURA");
+  const receipts = cashDocuments.filter((document) => document.type === "RECIBO" && document.payments.length > 0);
+  if (sale.reservationId) {
+    const unmatched = await unmatchedReservationPayment(tx, {
+      reservationId: sale.reservationId, branchId: sale.branchId, customerId: sale.customerId,
+    }, cashDocuments.flatMap((document) => document.payments));
+    if (unmatched) return recordOperationalPosting(ctx, mode, { ...fact, blockedReason: unmatched });
+  }
+  const accountingInvoice = await tx.accountingDocument.findFirst({
+    where: {
+      type: "FACTURA", status: { not: "ANULADO" },
+      OR: [{ saleId }, { cashDocumentId: { in: cashDocuments.map(({ id }) => id) } },
+        ...(sale.reservationId ? [{ reservationId: sale.reservationId }] : [])],
+    },
+    select: { id: true },
+  });
   const priorCash = invoices[0];
-  if (priorCash || sale.accountingDocuments.length) {
+  if (priorCash || accountingInvoice) {
     // A pre-existing invoice is financial evidence. Automatic recognition must never replace it.
-    if (stage === "RECOGNITION" && invoices.length === 1 && !sale.accountingDocuments.length &&
-        priorCash.currency === terms.currency && priorCash.total.equals(terms.total) &&
+    if (stage === "RECOGNITION" && invoices.length === 1 && !accountingInvoice &&
+        priorCash.currency === terms.currency && terms.currency === terms.functionalCurrency &&
+        priorCash.total.equals(terms.total) && priorCash.tax.equals(terms.tax) && priorCash.subtotal.equals(terms.subtotal) &&
         priorCash.payments.reduce((sum, payment) => sum.plus(payment.amount), new Prisma.Decimal(0)).equals(terms.total)) {
       const prior = await tx.postingRecord.findFirst({ where: {
         sourceType: "CASH_DOCUMENT", sourceId: priorCash.id, status: "CONTABILIZADO", event: "CAJA_FACTURA",
       } });
-      if (prior) return recordOperationalPosting(ctx, mode, { ...fact, warning: "Factura emitida y cobrada en Caja vinculada." }, { existingPostingRecordId: prior.id });
+      if (prior?.currency === terms.functionalCurrency) {
+        await recordOperationalPosting(ctx, mode, costFact);
+        return recordOperationalPosting(ctx, mode, { ...fact, warning: "Factura emitida y cobrada en Caja vinculada." }, { existingPostingRecordId: prior.id });
+      }
     }
     return recordOperationalPosting(ctx, mode, { ...fact, blockedReason: "La venta tiene un documento previo. Revisa su asiento y saldo en Caja o Contabilidad antes de reconocer otro." });
   }
 
-  const receipts = cashDocuments.filter((document) => document.type === "RECIBO" && document.payments.length > 0);
-  if (sale.reservationId) {
-    const payments = receipts.flatMap((receipt) => receipt.payments);
-    const requests = await tx.paymentRequest.findMany({
-      where: { reservationId: sale.reservationId, branchId: sale.branchId, customerId: sale.customerId, status: "PAGADA" },
-      select: { requestNumber: true, amount: true, currency: true },
-    });
-    const unmatched = requests.find((request) => !payments
-      .filter((payment) => payment.reference === request.requestNumber && payment.currency === request.currency)
-      .reduce((amount, payment) => amount.plus(payment.amount), new Prisma.Decimal(0))
-      .equals(request.amount));
-    if (unmatched) {
-      return recordOperationalPosting(ctx, mode, {
-        ...fact, blockedReason: `Concilia el pago ${unmatched.requestNumber} con un recibo de Caja que indique su referencia, importe y moneda.`,
-      });
-    }
-  }
   let paid = new Prisma.Decimal(0);
   let advanceAccountId: string | undefined;
   for (const receipt of receipts) {
@@ -158,11 +186,6 @@ export async function processMotorcycleSaleFinance(
 
   const functionalSubtotal = inFunctionalCurrency(terms.subtotal, rate);
   const functionalTax = functionalTotal.minus(functionalSubtotal);
-  const unit = sale.motorcycleUnit;
-  const cost = unit.acquisitionCost && unit.acquisitionCost.gt(0) && unit.acquisitionCurrency &&
-    isSupportedCurrency(unit.acquisitionCurrency) && isSupportedCurrency(terms.functionalCurrency)
-    ? officialCurrencyConversion(unit.acquisitionCost, unit.acquisitionCurrency, terms.functionalCurrency, unit.entryDate)?.functionalTotal
-    : null;
   if (!cost) {
     fact.warning = "Costo unitario ausente o sin conversión histórica. Requiere revisión contable.";
     if (mode === "strict" && stage === "RECOGNITION") fact.blockedReason = fact.warning;
@@ -183,7 +206,7 @@ export async function processMotorcycleSaleFinance(
 
   const mapped = new Map<PostingComponentValue, ResolvedPostingAccounts>();
   const resolve = createAccountMappingResolver(tx);
-  return recordOperationalPosting(ctx, mode, fact, {
+  const result = await recordOperationalPosting(ctx, mode, fact, {
     resolver: async (input) => {
       const existing = mapped.get(input.component);
       if (existing) return existing;
@@ -206,10 +229,14 @@ export async function processMotorcycleSaleFinance(
     },
     prepareDocument: async () => {
       const customerId = terms.payerThirdPartyId ? null : sale.customerId;
+      const baseNumber = `INT-${sale.saleNumber}`;
+      const previous = await tx.accountingDocument.count({ where: {
+        saleId: sale.id, documentNumber: { startsWith: baseNumber }, status: "ANULADO",
+      } });
       const document = await tx.accountingDocument.create({ data: {
         saleId: sale.id, branchId: sale.branchId, customerId,
         thirdPartyId: terms.payerThirdPartyId, thirdPartyName: terms.payerName,
-        documentNumber: `INT-${sale.saleNumber}`, type: "FACTURA", status: "CONTABILIZADO",
+        documentNumber: previous ? `${baseNumber}-R${previous}` : baseNumber, type: "FACTURA", status: "CONTABILIZADO",
         documentDate, origin: "CONTABILIDAD", concept: fact.description,
         subtotal: terms.subtotal, tax: terms.tax, appliedPayment: paid, total: outstanding, currency: terms.currency,
         createdByUserId: sale.sellerId, postedByUserId: actor.userId, postedAt: new Date(),
@@ -230,4 +257,8 @@ export async function processMotorcycleSaleFinance(
       return document.id;
     },
   });
+  if (!cost && stage === "RECOGNITION" && result.status === "POSTED") {
+    await recordOperationalPosting(ctx, mode, costFact);
+  }
+  return result;
 }

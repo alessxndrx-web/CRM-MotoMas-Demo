@@ -3084,6 +3084,7 @@ model PosPurchaseOrderEvent {
 
   reason  String?
   actorId String  @map("actor_id")
+  requestFingerprint String? @map("request_fingerprint")
 
   /// Sin `updatedAt`: una bitácora que se puede editar no es una bitácora. Misma
   /// decisión que `PosInventoryMovement` e `InventoryMovement`.

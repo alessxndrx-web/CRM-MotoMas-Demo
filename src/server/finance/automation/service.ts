@@ -26,7 +26,7 @@ export type OperationalFact = {
 
 export async function recordOperationalPosting(
   ctx: FinancialTransactionContext,
-  mode: Exclude<AutoPostingMode, "off">,
+  mode: Exclude<AutoPostingMode, "off"> | "deferred",
   fact: OperationalFact,
   options: PostingPipelineOptions & {
     prepareDocument?: () => Promise<string | null>;
@@ -36,7 +36,7 @@ export async function recordOperationalPosting(
 ) {
   const key = `${fact.sourceType}:${fact.sourceId}`;
   const existing = await ctx.tx.operationalPosting.findUnique({ where: { key } });
-  if (existing?.postingRecordId) return existing;
+  if (existing?.postingRecordId && existing.status !== "REVERSED") return existing;
   const { prepareDocument, existingPostingRecordId, validateDraft, ...pipelineOptions } = options;
 
   const save = (status: string, message?: string, draft?: Prisma.InputJsonValue, postingRecordId?: string) => {
@@ -68,6 +68,10 @@ export async function recordOperationalPosting(
       active.sourceType === fact.sourceType && active.sourceId === fact.sourceId && active.branchId === fact.branchId,
     "La clave de contabilización ya pertenece a otra operación.");
     return save("LINKED_POSTING", fact.warning, undefined, active.id);
+  }
+
+  if (mode === "deferred") {
+    return save("PENDING_POSTING", fact.blockedReason ?? "Movimiento pendiente de revisión contable.");
   }
 
   if (fact.blockedReason) {
