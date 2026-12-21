@@ -4,8 +4,8 @@ import { requireAuth } from "@/server/auth/context";
 import { getPrisma } from "@/server/db/prisma";
 import { canOperateCrm, getCrmScopeForUser } from "@/server/auth/access";
 import { customerScopeFilter } from "@/server/crm/queries";
-import { DealLenders } from "@/features/operations/modules/customers-db/lender-picker";
-import { stages } from "@/server/crm/commercial";
+import { DealForm } from "@/features/operations/modules/customers-db/deal-form";
+import { personalFile } from "@/server/crm/scope";
 import {
   checkWhatsAppCredentials,
   canFetchMedia,
@@ -20,9 +20,8 @@ const options = (items: string[]) =>
 export async function Desk({ id, line }: { id: string; line?: string }) {
   const s = await requireAuth();
   if (!canOperateCrm(s.roleEnum)) return null;
-  const scope = await customerScopeFilter(
-    getCrmScopeForUser(s.roleEnum, s.branchId, s.uid),
-  );
+  const crmScope = getCrmScopeForUser(s.roleEnum, s.branchId, s.uid);
+  const scope = await customerScopeFilter(crmScope);
   if (!scope) return null;
   const db = getPrisma();
   const sup = ["ADMIN", "GERENTE"].includes(s.roleEnum);
@@ -50,6 +49,7 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
       },
       customerFiles: {
         where: {
+          ...(s.roleEnum === "VENDEDOR" && crmScope.level === "personal" ? personalFile(crmScope) : {}),
           branchId: location.branchId,
           status: { in: ["ABIERTO", "EN_PROCESO"] },
         },
@@ -170,35 +170,7 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
                 {date(f.updatedAt)} ·{" "}
                 {names.get(f.commercialEditorId ?? "") ?? "Equipo comercial"}
               </p>
-              <DeskForm {...props} kind="deal" label="Guardar negociación">
-                <input type="hidden" name="file" value={f.id} />
-                <input
-                  type="hidden"
-                  name="fileVersion"
-                  value={f.updatedAt.toISOString()}
-                />
-                <label>
-                  Etapa
-                  <select name="stage" defaultValue={f.commercialStage}>
-                    {options(stages)}
-                  </select>
-                </label>
-                <label>
-                  Motocicleta
-                  <input
-                    name="motorcycleInterest"
-                    defaultValue={f.motorcycleInterest ?? ""}
-                  />
-                </label>
-                <DealLenders key={f.updatedAt.toISOString()} initial={f.lender} status={f.financeStatus} />
-                <label>
-                  Detalle comercial · sin aprobación crediticia
-                  <textarea
-                    name="financeNote"
-                    defaultValue={f.financeNote ?? ""}
-                  />
-                </label>
-              </DeskForm>
+              <DealForm customerId={id} customerVersion={props.version} file={{ ...f, updatedAt: f.updatedAt.toISOString() }} />
             </details>
           ))}
         {c.activities.map((a) => (

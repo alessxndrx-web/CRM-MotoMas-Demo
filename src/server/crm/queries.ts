@@ -556,6 +556,10 @@ export async function getCustomerFileDetail(
     customer: mapCustomer(file.customer),
     lead: file.lead ? mapLead(file.lead) : null,
     activities: file.activities.map(mapActivity),
+    commercialStage: file.commercialStage,
+    lender: file.lender,
+    financeStatus: file.financeStatus,
+    financeNote: file.financeNote,
   };
 }
 

@@ -64,7 +64,9 @@ export default async function LeadsPage({
   // compartir. La búsqueda se AÑADE al alcance del usuario, nunca lo amplía.
   const params = await searchParams;
   const query = (params.q ?? "").trim();
-  if(session.roleEnum==="VENDEDOR"||session.roleEnum==="CALL_CENTER")redirect("/panel/clientes/atencion?q="+encodeURIComponent(query))
+  if (session.roleEnum === "CALL_CENTER") {
+    redirect("/panel/clientes/atencion?q=" + encodeURIComponent(query));
+  }
   const statusFilter =
     params.estado && isLeadStatusValue(params.estado) ? params.estado : null;
   const page = Number(params.pagina ?? 1);
@@ -162,13 +164,14 @@ export default async function LeadsPage({
     }
   }
 
-  const scopeLabel = session.roleEnum === "ADMIN" ? "Vista global" : session.branchName;
+  const seller = session.roleEnum === "VENDEDOR";
+  const scopeLabel = seller ? "Mis leads" : session.roleEnum === "ADMIN" ? "Vista global" : session.branchName;
 
   return (
     <section className="space-y-6">
       <PageHeader
         description="Los leads del portal público y los que registras en mostrador, con su motocicleta de interés y su seguimiento."
-        title="Leads"
+        title={seller ? "Mis leads" : "Leads"}
       />
       {canOperate ? (
         <LeadsDbPanel
@@ -193,7 +196,7 @@ export default async function LeadsPage({
 
       <LegacyOperationalPanelGate
         dbAvailable={dbConfigured}
-        fallbackAllowed={canOperate}
+        fallbackAllowed={canOperate && !seller}
       >
         {dbConfigured ? (
           <LegacySectionDivider
