@@ -64,7 +64,7 @@ export async function listReservations(
     if (!branchId) return [];
     where = { branchId };
   } else if (scope.level === "personal") {
-    where = { sellerId: scope.userId };
+    where = { sellerId: scope.userId,branch:{code:scope.branchCode??""} };
   }
 
   // Se AÑADEN al alcance, nunca lo sustituyen.
@@ -146,7 +146,7 @@ export async function listSales(scope: CrmScope): Promise<SaleDTO[]> {
     if (!branchId) return [];
     where = { branchId };
   } else if (scope.level === "personal") {
-    where = { sellerId: scope.userId };
+    where = { sellerId: scope.userId,branch:{code:scope.branchCode??""} };
   }
 
   const sales = await prisma.sale.findMany({
@@ -179,26 +179,41 @@ export async function listTransfers(scope: CrmScope): Promise<TransferDTO[]> {
       OR: [{ originBranchId: branchId }, { destinationBranchId: branchId }],
     };
   } else if (scope.level === "personal") {
-    where = { requestedById: scope.userId };
+    if (!scope.branchCode) return [];
+    where = {
+      requestedById: scope.userId,
+      OR: [
+        { originBranch: { code: scope.branchCode } },
+        { destinationBranch: { code: scope.branchCode } },
+      ],
+    };
   }
 
-  const transfers = await prisma.transferOrder.findMany({
-    where,
-    include: {
-      originBranch: true,
-      destinationBranch: true,
-      motorcycleUnit: true,
-      requestedBy: true,
-      approvedBy: true,
-      dispatchedBy: true,
-      receivedBy: true,
-      cancelledBy: true,
-    },
-    orderBy: { createdAt: "desc" },
-    take: LIST_LIMIT,
-  });
-
-  return transfers.map(mapTransfer);
+  // Never let completed orders push a pending handoff out of the inbox.
+  const include = {
+    originBranch: true,
+    destinationBranch: true,
+    motorcycleUnit: { select: { name: true, chassisNumber: true } },
+    requestedBy: { select: { name: true } },
+    approvedBy: { select: { name: true } },
+    dispatchedBy: { select: { name: true } },
+    receivedBy: { select: { name: true } },
+    cancelledBy: { select: { name: true } },
+  } as const;
+  const [open, history] = await prisma.$transaction([
+    prisma.transferOrder.findMany({
+      where: { ...where, status: { in: ["PENDIENTE", "APROBADO", "EN_TRANSITO"] } },
+      include,
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.transferOrder.findMany({
+      where: { ...where, status: { in: ["RECIBIDO", "CANCELADO"] } },
+      include,
+      orderBy: { updatedAt: "desc" },
+      take: LIST_LIMIT,
+    }),
+  ], { isolationLevel: "RepeatableRead" });
+  return [...open, ...history].map(mapTransfer);
 }
 
 // --- Mappers -------------------------------------------------------------

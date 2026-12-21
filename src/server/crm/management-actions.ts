@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUserSession } from "@/server/auth/context";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
 import { normalizeCedula, normalizePhone, sanitizeText } from "@/server/crm/shared";
+import {validId} from "@/server/crm/commercial"
 import { lockIdentity } from "@/server/crm/identity";
 
 /** Removing a commercial record is reversible; its financial links and history survive. */
 export async function manageCrmRecordAction(input: {
+  reason?:string;
   kind: "lead" | "customer" | "credit";
   id: string;
   operation: "save" | "archive" | "restore";
@@ -24,6 +26,7 @@ export async function manageCrmRecordAction(input: {
   if (!session || !["ADMIN", "GERENTE"].includes(session.roleEnum)) return {ok:false,error:"No tienes permiso para gestionar estos registros."};
   if (!isDatabaseConfigured()) return {ok:false,error:"La base de datos no está disponible."};
   if (!["lead", "customer", "credit"].includes(input.kind) || !["save", "archive", "restore"].includes(input.operation)) return {ok:false,error:"Operación no válida."};
+  if(input.operation!=="save"&&(!input.reason?.trim()||input.reason.length>300))return {ok:false,error:"Indica un motivo de hasta 300 caracteres."}
   const db = getPrisma();
   const branch = session.roleEnum === "ADMIN" ? null : await db.branch.findUnique({where:{code:session.branchId},select:{id:true}});
   if (session.roleEnum !== "ADMIN" && !branch) return {ok:false,error:"Tu sucursal no está disponible."};
@@ -51,13 +54,15 @@ export async function manageCrmRecordAction(input: {
           const phone = normalizePhone(input.phone ?? "");
           const cedula = normalizeCedula(input.cedula ?? "") || null;
           if (!name || !phone) return {ok:false,error:"Completa nombre y teléfono."};
+          if(!validId(input.cedula??""))return {ok:false,error:"Revisa la cédula."}
+          if(cedula&&await tx.customer.count({where:{id:input.id,foreignId:{not:null}}}))return {ok:false,error:"Existe un documento extranjero. Solicita revisión."}
           await lockIdentity(tx,{phone,cedula});
           if (cedula && await tx.customer.findFirst({where:{cedulaNormalized:cedula,id:{not:input.id}},select:{id:true}})) return {ok:false,error:"La cédula pertenece a otro cliente. Revisa la identidad antes de modificarla."};
           count = (await tx.customer.updateMany({where,data:{name,phone,phoneNormalized:phone,cedula,cedulaNormalized:cedula,email:text(input.email)}})).count;
         } else count = (await tx.customer.updateMany({where,data:archiveData})).count;
       }
       if (!count) return {ok:false,error:"El registro cambió o no pertenece a tu sucursal. Recarga la página."};
-      await tx.userAuditLog.create({data:{actorUserId:session.uid,action:`CRM_${input.operation.toUpperCase()}`,targetType:input.kind,targetId:input.id,description:input.operation === "archive" ? "Retirado del listado activo; historial conservado." : "Gestión comercial autorizada."}});
+      await tx.userAuditLog.create({data:{actorUserId:session.uid,action:`CRM_${input.operation.toUpperCase()}`,targetType:input.kind,targetId:input.id,description:input.operation !== "save" ? input.reason?.trim() : "Gestión comercial autorizada."}});
       return {ok:true};
     });
     for (const path of ["/panel/gestion-crm","/panel/leads","/panel/clientes","/panel/creditos","/panel/expedientes"]) revalidatePath(path);

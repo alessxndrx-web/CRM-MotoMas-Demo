@@ -1,3 +1,4 @@
+import {personalFile,personalActivity,personalLead} from "@/server/crm/scope"
 import type { Prisma } from "@prisma/client";
 
 import type { CrmScope } from "@/server/auth/access";
@@ -81,21 +82,7 @@ async function customerFileScopeFilter(
     if (!branchId) return null;
     return { branchId };
   }
-  return {
-    OR: [
-      { sellerId: scope.userId },
-      {
-        lead: {
-          is: {
-            OR: [
-              { assignedSellerId: scope.userId },
-              { createdById: scope.userId },
-            ],
-          },
-        },
-      },
-    ],
-  };
+  return personalFile(scope);
 }
 
 /** True when the caller's scope allows reading/writing this expediente. */
@@ -255,27 +242,7 @@ async function activityScopeFilter(
     if (!branchId) return null;
     return { branchId };
   }
-  return {
-    OR: [
-      { userId: scope.userId },
-      { customerFile: { is: { sellerId: scope.userId } } },
-      // Patch CRM-AUD2. Una actividad colgada directamente de un cliente de tu
-      // cartera es tuya. Sin esta rama, el seguimiento registrado sobre un
-      // cliente que luego te asignan desapareceria de tu vista justo cuando
-      // pasas a ser tu quien lo atiende.
-      { customer: { is: { assignedSellerId: scope.userId } } },
-      {
-        lead: {
-          is: {
-            OR: [
-              { assignedSellerId: scope.userId },
-              { createdById: scope.userId },
-            ],
-          },
-        },
-      },
-    ],
-  };
+  return personalActivity(scope);
 }
 
 export type ActivityFilters = {
@@ -310,13 +277,7 @@ export async function canAccessLead(
     if (!branchId) return false;
     where = { ...where, branchId };
   } else if (scope.level === "personal") {
-    where = {
-      ...where,
-      OR: [
-        { assignedSellerId: scope.userId },
-        { createdById: scope.userId },
-      ],
-    };
+    where = {...where,...personalLead(scope)};
   }
 
   const lead = await prisma.lead.findFirst({ where, select: { id: true } });

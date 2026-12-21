@@ -13,12 +13,16 @@
  * al log.
  */
 
+function safeDetail(detail?:Record<string,unknown>){
+ if(!detail)return ""
+ return Object.fromEntries(Object.entries(detail).filter(([k])=>!["phone","waMessageId","detalle","error","body","token","email"].includes(k)))
+}
 const PREFIX = "[meta-webhook]";
 
 export function logMetaInfo(message: string, detail?: Record<string, unknown>) {
-  console.info(PREFIX, message, detail ?? "");
+  console.info(PREFIX, message, safeDetail(detail));
 }
 
 export function logMetaWarn(message: string, detail?: Record<string, unknown>) {
-  console.warn(PREFIX, message, detail ?? "");
+  console.warn(PREFIX, message, safeDetail(detail));
 }

@@ -1,7 +1,8 @@
+import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 import { loadEnvFile } from "node:process";
 
-loadEnvFile(".env");
+if (existsSync(".env")) loadEnvFile(".env");
 export default defineConfig({
   outputDir:"test-results/crm-cc1",
   testDir:"./e2e", testMatch:/crm-call-center\.spec\.ts/, workers:1, fullyParallel:false,

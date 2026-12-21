@@ -22,6 +22,8 @@
   // heuristic changed is not a trade worth making. `npm run knip` passes
   // --no-config-hints so the resulting redundancy notices stay quiet.
   "entry": [
+    "prisma/crm-backfill.ts",
+    "prisma/crm-intake.ts",
     "src/app/**/{page,layout,loading,error,not-found,template,default,route}.{ts,tsx}",
 
     // Next 16 renamed `middleware.ts` to `proxy.ts`. It guards every /panel/*

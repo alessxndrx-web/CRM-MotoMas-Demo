@@ -20,7 +20,9 @@ import {
   PrimarySectionDescription,
   SectionUnavailableNotice,
 } from "@/features/operations/components/legacy-section-divider";
-import { WhatsAppConversationDrawer } from "@/features/operations/modules/whatsapp/whatsapp-conversation-drawer";
+import { LenderPicker } from "./lender-picker";
+import {validLenders} from "@/server/crm/lenders";
+import {extras,formatId,type Extra} from "@/server/crm/commercial";
 import { assignCustomerAction, createCustomerAction } from "@/server/crm/actions";
 import type { CustomerDTO, IdentityResolutionNeeded } from "@/server/crm/shared";
 import type { WhatsAppConversationDTO } from "@/server/whatsapp/shared";
@@ -100,9 +102,11 @@ export function CustomersDbPanel({
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [chatCustomer, setChatCustomer] = useState<CustomerDTO | null>(null);
   const [showForm, setShowForm] = useState(false);
 
+  const [extra,setExtra]=useState<Extra>({})
+  const [foreign,setForeign]=useState(false)
+  const [requestId,setRequestId]=useState("")
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
   const [cedula, setCedula] = useState("");
@@ -122,6 +126,7 @@ export function CustomersDbPanel({
   const canSubmit =
     !pending &&
     !createBlocked &&
+    validLenders(extra.lender) &&
     nombre.trim() !== "" &&
     phoneDigits.length >= 8 &&
     !emailInvalid &&
@@ -143,15 +148,19 @@ export function CustomersDbPanel({
   }
 
   function submitCreate(confirmarNuevo = false) {
+    if (!canSubmit) return;
     setError("");
     setMessage("");
     setCreatedId(null);
+    const key=requestId || crypto.randomUUID()
+    setRequestId(key)
     startTransition(async () => {
       const result = await createCustomerAction({
+        requestId:key,...extra,foreignId:foreign?cedula:undefined,
         confirmarNuevo,
         nombre,
         telefono,
-        cedula: cedula || null,
+        cedula: foreign?null:cedula || null,
         correo: correo || null,
         // Patch CRM-INT1. Un rol de sucursal no envía sucursal: el servidor
         // usa la suya. Antes se enviaba la del primer cliente de la lista, y
@@ -173,12 +182,16 @@ export function CustomersDbPanel({
           ? `Ese contacto ya existía en ${result.branchName}: se reutilizó el cliente registrado.`
           : `Cliente registrado en ${result.branchName}.`,
       );
+      setRequestId("")
+      if(result.deduped)return
+      setExtra({})
+      setForeign(false)
       setNombre("");
       setTelefono("");
       setCedula("");
       setCorreo("");
       setNewSellerId("");
-      router.refresh();
+      router.push("/panel/clientes/"+result.customerId);
     });
   }
 
@@ -225,7 +238,7 @@ export function CustomersDbPanel({
                 >
                   <Field label="Nombre" required>
                     <Input
-                      autoComplete="off"
+                      autoComplete="name"
                       onChange={(event) => setNombre(event.target.value)}
                       value={nombre}
                     />
@@ -241,13 +254,16 @@ export function CustomersDbPanel({
                     required
                   >
                     <Input
-                      inputMode="tel"
+                      autoComplete="tel" inputMode="tel"
                       onChange={(event) => setTelefono(event.target.value)}
                       value={telefono}
                     />
                   </Field>
-                  <Field label="Cédula">
-                    <Input
+                  <Field label="Identificación">
+                    <Select value={foreign?"ext":"ni"} onChange={e=>{setForeign(e.target.value==="ext");setCedula("")}}>
+                      <option value="ni">Cédula nicaragüense</option><option value="ext">Documento extranjero</option>
+                    </Select>
+                    <Input aria-label="Número de identificación" placeholder={foreign?"Documento":"XXX-XXXXXX-XXXXL"} onBlur={()=>{if(!foreign)setCedula(formatId(cedula))}}
                       onChange={(event) => setCedula(event.target.value)}
                       value={cedula}
                     />
@@ -316,6 +332,12 @@ export function CustomersDbPanel({
                       </Select>
                     </Field>
                   ) : null}
+                  {Object.entries(extras).map(([key,label])=>key==="lender"?
+                    <LenderPicker key={key} required disabled={pending} value={extra.lender}
+                      onChange={lender=>setExtra(prev=>({...prev,lender}))}/>:
+                    <Field key={key} label={label}>
+                    <Input autoComplete={key==="address"?"street-address":"off"} maxLength={500} value={extra[key as keyof Extra]??""} onChange={e=>setExtra({...extra,[key]:e.target.value})}/>
+                  </Field>)}
                 </FormSection>
                 {createBlocked ? (
                   <div className="mt-4">
@@ -464,7 +486,7 @@ export function CustomersDbPanel({
                       </div>
                       <div className="flex items-center justify-end gap-2">
                         <Button
-                          onClick={() => setChatCustomer(customer)}
+                          aria-label="Abrir conversación" onClick={() => router.push("/panel/clientes/"+customer.id+"#chat")}
                           size="sm"
                           variant="secondary"
                         >
@@ -498,15 +520,6 @@ export function CustomersDbPanel({
         </>
       )}
 
-      <WhatsAppConversationDrawer
-        contactName={chatCustomer?.name ?? ""}
-        conversation={
-          chatCustomer ? conversations[chatCustomer.phone] ?? null : null
-        }
-        onClose={() => setChatCustomer(null)}
-        open={chatCustomer !== null}
-        phone={chatCustomer?.phone ?? ""}
-      />
     </Card>
   );
 }

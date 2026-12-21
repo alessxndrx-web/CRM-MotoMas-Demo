@@ -1,3 +1,4 @@
+import {redirect} from "next/navigation"
 import { PageHeader } from "@/components/ui/page-header";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
@@ -34,6 +35,8 @@ type FilesPageProps = {
 
 export default async function FilesPage({ searchParams }: FilesPageProps) {
   const session = await requireAuth();
+  const personal = ["VENDEDOR", "CALL_CENTER"].includes(session.roleEnum);
+  if (personal && !(await searchParams)?.expediente) redirect("/panel/clientes");
   const dbConfigured = isDatabaseConfigured();
   const canOperate = canOperateCrm(session.roleEnum);
 
@@ -43,7 +46,7 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
   let sellers: Array<{ id: string; name: string; branchCode: string | null }> = [];
   let branches: Array<{ code: string; name: string }> = [];
   let catalogModels: Array<{ id: string; label: string }> = [];
-  if (dbConfigured && canOperate) {
+  if (dbConfigured && canOperate && !personal) {
     const scope = getCrmScopeForUser(
       session.roleEnum,
       session.branchId,
@@ -105,8 +108,9 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
     getCrmScopeForUser(session.roleEnum,session.branchId,session.uid), support.customerFileId,
   ) : null;
 
+  if (personal && (!detail || !support)) redirect("/panel/clientes");
   const scopeLabel =
-    (session.roleEnum === "ADMIN" || session.roleEnum === "CALL_CENTER")
+    session.roleEnum === "ADMIN"
       ? "Vista global"
       : session.roleEnum === "GERENTE"
         ? session.branchName
@@ -115,10 +119,10 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
   return (
     <section className="space-y-6">
       <PageHeader
-        description="El expediente agrupa proforma, documentos y seguimiento de crédito de un cliente. Selecciona uno para trabajarlo."
+        description="Proforma, documentos y seguimiento de crédito del cliente."
         title="Expedientes"
       />
-      {canOperate ? (
+      {canOperate && !personal ? (
         <CustomerFilesDbPanel
           branches={branches}
           canChooseSeller={canAssignLeads(session.roleEnum)}
@@ -148,13 +152,13 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
       {support ? (
         <ExpedienteSupportPanel
           canReview={canReviewExpedienteDocuments(session.roleEnum)}
-          fileNumber={selectedFile?.fileNumber ?? ""}
+          fileNumber={selectedFile?.fileNumber ?? detail?.fileNumber ?? ""}
           nowIso={new Date().toISOString()}
           support={support}
         />
       ) : null}
 
-      <LegacyOperationalPanelGate
+      {!personal && <LegacyOperationalPanelGate
         dbAvailable={dbConfigured}
         fallbackAllowed={canOperate}
       >
@@ -165,7 +169,7 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
           />
         ) : null}
         <CustomerFilesList />
-      </LegacyOperationalPanelGate>
+      </LegacyOperationalPanelGate>}
     </section>
   );
 }

@@ -635,6 +635,8 @@ enum AccountingEventComponent {
 }
 
 model Branch {
+  messagingLines MessagingLine[]
+  operators User[] @relation("CommercialBranches")
   crmFinanceDocuments CrmFinanceDocument[]
   crmCashRegisters CrmCashRegister[]
   id        String   @id @default(cuid())
@@ -703,6 +705,8 @@ model Branch {
 }
 
 model User {
+  department String?
+  commercialBranches Branch[] @relation("CommercialBranches")
   crmApprovedBases CrmReceivableBasis[] @relation("CrmBasisApprover")
   crmCreatedTaxRules CrmTaxRule[] @relation("CrmTaxRuleCreator")
   crmUpdatedFlowTags CrmCashFlowTag[] @relation("CrmFlowTagUpdater")
@@ -963,6 +967,14 @@ model UserAuditLog {
 // ---------------------------------------------------------------------------
 
 model Customer {
+  registrationKey String? @unique
+  address String?
+  foreignId String? @unique
+  deskOwnerId String?
+  deskPriority ActivityPriority @default(MEDIA)
+  deskClosed Boolean @default(false)
+  deskVersion Int @default(0)
+  deskReviews DeskReview[]
   id               String    @id @default(cuid())
   branchId         String    @map("branch_id")
   name             String
@@ -1397,6 +1409,12 @@ model UserPermissionGrant {
 }
 
 model CustomerFile {
+  initialFor String? @unique
+  commercialStage String @default("Nuevo")
+  lender String?
+  financeNote String?
+  financeStatus String?
+  commercialEditorId String?
   id                 String             @id @default(cuid())
   fileNumber         String             @unique @map("file_number")
   customerId         String             @map("customer_id")
@@ -4138,6 +4156,14 @@ enum WhatsAppMessageStatus {
 }
 
 model WhatsAppMessage {
+  mediaId String?
+  mediaType String?
+  @@index([businessNumberId,phone,createdAt])
+  @@index([businessNumberId,customerId,createdAt])
+  senderId String?
+  businessNumberId String?
+  origin String?
+  @@index([customerId,createdAt])
   id           String                   @id @default(cuid())
   direction    WhatsAppMessageDirection
   /// Sólo dígitos, normalizado con `normalizePhone` igual que `Lead.phone`,
@@ -4744,4 +4770,35 @@ model CrmCashFlowTag {
   updatedById String @map("updated_by_id")
   updatedAt DateTime @updatedAt @map("updated_at")
   @@map("crm_cash_flow_tags")
+}
+
+model DeskReview {
+  id String @id @default(cuid())
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id])
+  operatorId String
+  authorId String
+  kind String
+  body String
+  createdAt DateTime @default(now())
+  @@index([customerId,createdAt])
+}
+
+model MessagingLine {
+  id String @id
+  label String
+  branchId String?
+  branch Branch? @relation(fields:[branchId],references:[id],onDelete:Restrict)
+  enabled Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  @@index([branchId,enabled])
+}
+
+model PendingMessageStatus {
+  businessNumberId String
+  waMessageId String
+  status WhatsAppMessageStatus
+  receivedAt DateTime @default(now())
+  @@id([businessNumberId,waMessageId,status])
+  @@index([receivedAt])
 }

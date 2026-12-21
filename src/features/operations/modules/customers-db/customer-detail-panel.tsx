@@ -552,15 +552,12 @@ export function CustomerDetailPanel({
       {/* --- Leads y ventas --- */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-6">
-          <SectionTitle icon={UserPlus}>Leads</SectionTitle>
+          <SectionTitle icon={UserPlus}>Solicitudes de origen</SectionTitle>
           {detail.leads.length ? (
             <ul className="mt-4 space-y-2">
               {detail.leads.map((lead) => (
                 <li key={lead.id}>
-                  <Link
-                    className="sb-focus flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-4 py-3 transition-colors hover:border-slate-300 hover:bg-slate-50"
-                    href={`/panel/leads?q=${encodeURIComponent(lead.trackingCode)}`}
-                  >
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3">
                     <span className="min-w-0">
                       <span className="block font-mono text-xs font-semibold text-slate-900">
                         {lead.trackingCode}
@@ -571,12 +568,12 @@ export function CustomerDetailPanel({
                       </span>
                     </span>
                     <Badge tone="slate">{lead.statusLabel}</Badge>
-                  </Link>
+                  </div>
                 </li>
               ))}
             </ul>
           ) : (
-            <EmptyLine>Este cliente no vino de un lead registrado.</EmptyLine>
+            <EmptyLine>Registro directo en Clientes.</EmptyLine>
           )}
         </Card>
 
