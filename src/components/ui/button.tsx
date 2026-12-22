@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
  * Patch POS2.0-A switched the focus ring to `.sb-focus`, the single ring shared
  * by every interactive element. The rendered ring is the same blue as before.
  */
-const buttonVariants = cva(
+export const buttonVariants = cva(
   "sb-focus inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {

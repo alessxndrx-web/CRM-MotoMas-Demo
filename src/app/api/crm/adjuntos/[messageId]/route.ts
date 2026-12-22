@@ -1,6 +1,7 @@
 import { getCurrentUserSession } from "@/server/auth/context";
 import { getCrmScopeForUser, canOperateCrm } from "@/server/auth/access";
 import { customerScopeFilter } from "@/server/crm/queries";
+import { authoredLeadMessages } from "@/server/crm/scope";
 import { getPrisma } from "@/server/db/prisma";
 import { branchLines } from "@/server/whatsapp/lines";
 import { fetchMedia } from "@/server/whatsapp/client";
@@ -16,14 +17,13 @@ export async function GET(
       headers: { "Cache-Control": "no-store" },
     });
   if (!s || !canOperateCrm(s.roleEnum)) return missing();
-  const scope = await customerScopeFilter(
-    getCrmScopeForUser(s.roleEnum, s.branchId, s.uid),
-  );
+  const crmScope = getCrmScopeForUser(s.roleEnum, s.branchId, s.uid);
+  const scope = await customerScopeFilter(crmScope);
   if (!scope) return missing();
   const db = getPrisma();
   const { messageId: id } = await params;
   const m = await db.whatsAppMessage.findFirst({
-    where: { id, customer: { is: { AND: [scope, { archivedAt: null }] } } },
+    where: { id, ...authoredLeadMessages(crmScope), customer: { is: { AND: [scope, { archivedAt: null }] } } },
     select: {
       mediaId: true,
       businessNumberId: true,

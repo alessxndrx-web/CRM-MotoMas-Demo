@@ -749,6 +749,7 @@ model User {
   assignedLeads              Lead[]                  @relation("LeadAssignedSeller")
   createdLeads               Lead[]                  @relation("LeadCreatedBy")
   customerFiles              CustomerFile[]          @relation("CustomerFileSeller")
+  createdCustomerFiles       CustomerFile[]          @relation("CustomerFileCreator")
   activities                 Activity[]              @relation("ActivityUser")
   reservations               Reservation[]           @relation("ReservationSeller")
   sales                      Sale[]                  @relation("SaleSeller")
@@ -813,6 +814,7 @@ model User {
 
   // Patch CRM-QA1
   assignedCustomers           Customer[]                         @relation("CustomerAssignedSeller")
+  createdCustomers            Customer[]                         @relation("CustomerCreator")
   customerAssignmentsMade     Customer[]                         @relation("CustomerAssignedBy")
   uploadedStoredFiles         StoredFile[]                       @relation("StoredFileUploadedBy")
   uploadedReservationProofs   ReservationPaymentProof[]          @relation("ReservationProofUploadedBy")
@@ -1001,6 +1003,7 @@ model LoginAttemptBucket {
 // ---------------------------------------------------------------------------
 
 model Customer {
+  createdById String? @map("created_by_id")
   registrationKey String? @unique
   address String?
   foreignId String? @unique
@@ -1033,6 +1036,7 @@ model Customer {
   branch              Branch                    @relation(fields: [branchId], references: [id])
   assignedSeller      User?                     @relation("CustomerAssignedSeller", fields: [assignedSellerId], references: [id])
   assignedBy          User?                     @relation("CustomerAssignedBy", fields: [assignedById], references: [id])
+  createdBy           User?                     @relation("CustomerCreator", fields: [createdById], references: [id], onDelete: SetNull)
   paymentRequests     PaymentRequest[]
   notifications       CustomerNotification[]
   userNotifications   UserNotification[]
@@ -1058,6 +1062,7 @@ model Customer {
   @@index([phoneNormalized])
   @@index([cedulaNormalized])
   @@index([assignedSellerId])
+  @@index([branchId, createdById])
   @@map("customers")
 }
 
@@ -1443,6 +1448,7 @@ model UserPermissionGrant {
 }
 
 model CustomerFile {
+  createdById String? @map("created_by_id")
   billingRequests MotorcycleBillingRequest[]
   initialFor String? @unique
   commercialStage String @default("Nuevo")
@@ -1467,6 +1473,7 @@ model CustomerFile {
   lead              Lead?                @relation(fields: [leadId], references: [id])
   branch            Branch               @relation(fields: [branchId], references: [id])
   seller            User?                @relation("CustomerFileSeller", fields: [sellerId], references: [id])
+  createdBy         User?                @relation("CustomerFileCreator", fields: [createdById], references: [id], onDelete: SetNull)
   activities        Activity[]
   reservations      Reservation[]
   sales             Sale[]
@@ -1476,6 +1483,7 @@ model CustomerFile {
 
   @@index([branchId, status])
   @@index([customerId])
+  @@index([branchId, createdById])
   @@map("customer_files")
 }
 

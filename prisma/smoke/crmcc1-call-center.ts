@@ -57,7 +57,9 @@ try {
   const source=JSON.parse(readFileSync(new URL("../catalog-bajaj-uma-202608.json",import.meta.url),"utf8")) as Array<{slug:string}>;
   check((await db.motorcycleCatalogModel.count({where:{slug:{in:source.map(row=>row.slug)}}}))===21,"Los 21 códigos UMA tienen modelo o variante en el catálogo");
   check(!!await db.branch.findUnique({where:{code:"call-center"}}),"Sucursal Call Center persistida");
-  check(getCrmScopeForUser("CALL_CENTER",A.code,cc.id).level === "branch","Call Center opera en una sede autorizada por vez");
+  const ccScope = getCrmScopeForUser("CALL_CENTER", A.code, cc.id);
+  check(ccScope.level === "personal" && ccScope.createdOnly && ccScope.branchCode === A.code,
+    "Call Center consulta sus propios registros en la sede autorizada");
   check(!(await createCustomerAction({nombre:tag,telefono:"82223001",branchCode:B.code})).ok,"Sin asignación comercial no hay alta");
   await db.user.update({where:{id:cc.id},data:{commercialBranches:{connect:{id:B.id}}}});
   check(!canViewCosts("CALL_CENTER") && !canOperateCaja("CALL_CENTER") && !canManageSales("CALL_CENTER") && !canApproveTransfers("CALL_CENTER"),"Call Center no recibe costos, Caja, ventas ni aprobación de traslados");

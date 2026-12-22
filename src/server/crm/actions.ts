@@ -1,7 +1,7 @@
 "use server";
 
 import {branchLines} from "@/server/whatsapp/lines"
-import {personalLead} from "@/server/crm/scope"
+import { personalCustomer, personalLead } from "@/server/crm/scope";
 import {initialFile} from "@/server/crm/initial";
 import {validLenders} from "@/server/crm/lenders";
 import {validId,formatId,cleanExtras,type Extra} from "@/server/crm/commercial";
@@ -399,6 +399,14 @@ async function describeAmbiguity(
 ): Promise<IdentityResolutionNeeded> {
   const rows = match.kind === "CEDULA" ? [match.customer] : match.candidates;
   const access = await Promise.all(rows.map((row) => canAccessCustomer(scope, row.id)));
+  if (scope.level === "personal" && scope.createdOnly && access.some((visible) => !visible)) {
+    return {
+      reason: "Ya hay un registro para este contacto. Solicita revisión a un supervisor.",
+      candidates: [],
+      canResolve: false,
+      canCreateNew: false,
+    };
+  }
   const candidates = rows.map((row, index) => toCandidateDTO(row, access[index]));
   const allVisible = access.every(Boolean);
   const cedulaMatch = match.kind === "CEDULA" || match.cedulaMatch;
@@ -569,6 +577,7 @@ export async function createCustomerAction(input: Extra & {
       if(!validId(input.cedula??""))throw Error("INVALID_ID")
       const created = await tx.customer.create({
         data: {
+          createdById: session.uid,
           deskOwnerId:session.roleEnum==="CALL_CENTER"?session.uid:null,branchId: branch.id, registrationKey,foreignId,address:cleanExtras(input).address,
           name,
           phone,
@@ -743,11 +752,12 @@ export async function convertLeadToCustomerAction(input: {
       // bloqueo (doble clic, dos pestañas). Se relee tras obtenerlo: sin esto la
       // segunda encontraba el cliente recién creado por la primera y pedía
       // «resolver» una coincidencia consigo misma.
-      const current = await tx.lead.findUnique({
-        where: { id: lead.id },
+      const current = await tx.lead.findFirst({
+        where: { id: lead.id, ...(scope.level === "personal" && scope.createdOnly ? personalLead(scope) : {}) },
         select: { customerId: true },
       });
-      if (current?.customerId) {
+      if (!current) return { type: "ERROR" as const, error: "El lead no existe o no está en tu alcance." };
+      if (current.customerId) {
         return { type: "YA_CONVERTIDO" as const, customerId: current.customerId };
       }
       const match = await findIdentityMatch(tx, { phone, cedula });
@@ -822,6 +832,7 @@ export async function convertLeadToCustomerAction(input: {
 
       const created = await tx.customer.create({
         data: {
+          createdById: session.uid,
           branchId: lead!.branchId,
           name: lead!.name,
           phone,
@@ -1085,9 +1096,19 @@ export async function createExpedienteAction(input: {
     const fileNumber = generateCrmCode("EXP");
 
     const created = await prisma.$transaction(async (tx) => {
+      if (scope.level === "personal" && scope.createdOnly) {
+        const visibleCustomer = await tx.customer.findFirst({
+          where: { id: customer.id, ...personalCustomer(scope) }, select: { id: true },
+        });
+        const visibleLead = lead && await tx.lead.findFirst({
+          where: { id: lead.id, ...personalLead(scope) }, select: { id: true },
+        });
+        if (!visibleCustomer || (lead && !visibleLead)) throw new Error("OUT_OF_SCOPE");
+      }
       const file = await tx.customerFile.create({
         data: {
           fileNumber,
+          createdById: session.uid,
           customerId: customer.id,
           leadId: lead?.id ?? null,
           branchId: branch.id,
@@ -1310,6 +1331,10 @@ export async function createLeadAction(
         orderBy: { createdAt: "desc" },
       });
       if (duplicate) {
+        if (session.roleEnum === "CALL_CENTER" && !await getPrisma().lead.findFirst({
+          where: { id: duplicate.id, ...personalLead({ level: "personal", userId: session.uid, branchCode, createdOnly: true }) },
+          select: { id: true },
+        })) return { ok: false, error: "Ya hay un lead activo para este contacto. Solicita revisión a un supervisor." };
         const status = duplicate.status as LeadStatusValue;
         return {
           ok: false,
@@ -1547,9 +1572,13 @@ export async function assignCustomerAction(input: {
   }
 
   const actorBranch = sessionBranchCode(session.branchId);
+  const scope = getCrmScopeForUser(session.roleEnum, actorBranch, session.uid);
 
   try {
     const prisma = getPrisma();
+    if (scope.level === "personal" && scope.createdOnly && !(await canAccessCustomer(scope, input.customerId))) {
+      return { ok: false, error: "El cliente no existe o no está en tu alcance." };
+    }
     const customer = await prisma.customer.findUnique({
       where: { id: input.customerId },
       include: { branch: true },
@@ -1591,7 +1620,11 @@ export async function assignCustomerAction(input: {
 
     await prisma.$transaction(async (tx) => {
       await tx.customer.update({
-        where: { id: customer.id,updatedAt:customer.updatedAt },
+        where: {
+          id: customer.id,
+          updatedAt: customer.updatedAt,
+          ...(scope.level === "personal" && scope.createdOnly ? { AND: [personalCustomer(scope)] } : {}),
+        },
         data: {
           assignedSellerId: seller.id,
           ...(customer.deskOwnerId && customer.deskOwnerId===customer.assignedSellerId && customer.deskOwnerId!==seller.id ? {deskOwnerId:null,deskVersion:{increment:1}}:{}),

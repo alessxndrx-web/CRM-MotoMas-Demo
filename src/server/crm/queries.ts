@@ -555,7 +555,9 @@ export async function getCustomerFileDetail(
   return {
     ...mapCustomerFile(file),
     customer: mapCustomer(file.customer),
-    lead: file.lead ? mapLead(file.lead) : null,
+    lead: file.lead && (scope.level !== "personal" || !scope.createdOnly || (
+      file.lead.createdById === scope.userId && file.lead.branch.code === scope.branchCode && !file.lead.archivedAt
+    )) ? mapLead(file.lead) : null,
     activities: file.activities.map(mapActivity),
     commercialStage: file.commercialStage,
     lender: file.lender,
@@ -612,6 +614,7 @@ export async function getCustomerDetail(
 
   const now = new Date();
   const location=scope.level==="global"?{}:{branchId:customer.branchId}
+  const author = scope.level === "personal" && scope.createdOnly ? scope.userId : undefined;
   const activityWhere: Prisma.ActivityWhereInput = {
     ...location,
     OR: [{ customerId }, { lead: { is: { customerId } } }],
@@ -642,7 +645,7 @@ export async function getCustomerDetail(
         take: 20,
       }),
       prisma.reservation.findMany({
-        where: { customerId,...location },
+        where: { customerId, ...location, sellerId: author },
         include: {
           motorcycleUnit: { select: { name: true, chassisNumber: true } },
           // Patch CRM-INT1 — varios por reserva: cuenta el último.
@@ -657,12 +660,12 @@ export async function getCustomerDetail(
         take: 20,
       }),
       prisma.paymentRequest.findMany({
-        where: { customerId,...location },
+        where: { customerId, ...location, createdById: author },
         orderBy: { createdAt: "desc" },
         take: 20,
       }),
       prisma.sale.findMany({
-        where: { customerId,...location },
+        where: { customerId, ...location, sellerId: author },
         include: { motorcycleUnit: { select: { name: true } } },
         orderBy: { soldAt: "desc" },
         take: 20,
