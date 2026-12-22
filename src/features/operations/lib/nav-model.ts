@@ -114,9 +114,6 @@ export const navGroups: OperationsNavGroup[] = [
         roles:["Vendedor Call Center","Vendedor","Gerente","Administrador","Líder de Ventas"],
       },
       {
-        href:"/panel/clientes/equipo",label:"Equipo y traslados",icon:UserRoundCog,roles:["Administrador"],
-      },
-      {
         href: "/panel/actividades",
         label: "Actividades",
         icon: ListChecks,
@@ -147,13 +144,13 @@ export const navGroups: OperationsNavGroup[] = [
         href: "/panel/inventario",
         label: "Inventario",
         icon: PackageSearch,
-        roles: ["Vendedor Call Center", "Vendedor", "Líder de Ventas", "Gerente", "Administrador"],
+        roles: ["Vendedor Call Center", "Vendedor", "Líder de Ventas", "Gerente", "Administrador", "Inventariante"],
       },
       {
         href: "/panel/inventario/movimientos",
         label: "Movimientos de inventario",
         icon: Warehouse,
-        roles: ["Líder de Ventas", "Gerente", "Administrador"],
+        roles: ["Líder de Ventas", "Gerente", "Administrador", "Inventariante"],
       },
       // Patch CRM-INT1. El catálogo general de modelos: qué se vende, no qué
       // hay en bodega. Lo mantiene quien tiene alcance global.
@@ -327,6 +324,7 @@ export const navGroups: OperationsNavGroup[] = [
           "Contador",
           "Marketing",
           "Soporte Técnico",
+          "Inventariante",
         ],
       },
     ],

@@ -202,6 +202,17 @@ export async function configureLine(data: FormData) {
             where: { id: branchId, isActive: true },
           });
         const old = await tx.messagingLine.findUnique({ where: { id } });
+        const intakeSellerId = data.has("intakeSeller")
+          ? String(data.get("intakeSeller") ?? "") || null
+          : old?.intakeSellerId ?? null;
+        const intakeChanged = intakeSellerId !== old?.intakeSellerId || branchId !== old?.branchId;
+        if (intakeSellerId && intakeChanged) {
+          const seller = branchId && await tx.user.findFirst({
+            where: { id: intakeSellerId, branchId, isActive: true, role: { in: ["VENDEDOR", "LIDER_VENTAS"] } },
+            select: { id: true },
+          });
+          if (!seller) throw Error("INTAKE_SELLER");
+        }
         if (
           (old?.updatedAt.toISOString() ?? "") !==
           String(data.get("version") ?? "")
@@ -215,8 +226,8 @@ export async function configureLine(data: FormData) {
           throw Error("HISTORY");
         await tx.messagingLine.upsert({
           where: { id },
-          create: { id, label, branchId, enabled },
-          update: { label, branchId, enabled },
+          create: { id, label, branchId, enabled, intakeSellerId },
+          update: { label, branchId, enabled, intakeSellerId },
         });
         await tx.userAuditLog.create({
           data: {
@@ -229,6 +240,7 @@ export async function configureLine(data: FormData) {
               branchId,
               label,
               enabled,
+              intakeSellerId,
             }),
           },
         });
@@ -236,8 +248,13 @@ export async function configureLine(data: FormData) {
       { isolationLevel: "Serializable" },
     );
     revalidatePath("/panel/clientes", "layout");
+    revalidatePath("/panel/clientes/atencion");
+    revalidatePath("/panel/configuracion/equipo");
     return "";
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "INTAKE_SELLER") {
+      return "Selecciona un vendedor activo de la sucursal de la línea.";
+    }
     return "Revisa la versión y la sucursal. Una línea con historial conserva su sede.";
   }
 }

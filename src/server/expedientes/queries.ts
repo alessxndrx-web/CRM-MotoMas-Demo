@@ -68,10 +68,8 @@ export async function resolveBranchIdByCode(
  * callers translate into an empty result rather than an unfiltered query.
  *
  * Personal mode mirrors `listCustomerFiles` / `getCustomerFileDetail`: a Seller
- * owns an expediente either directly (`sellerId`) or through the lead it was
- * converted from. A Manager/Admin may create an expediente without a seller, so
- * matching on `sellerId` alone would show the row in the seller's list while
- * denying them its proforma, documents, credit and follow-ups.
+ * owns an expediente directly (`sellerId`), or through its assigned customer or
+ * lead when the expediente has no designated seller.
  */
 async function customerFileScopeFilter(
   scope: CrmScope,

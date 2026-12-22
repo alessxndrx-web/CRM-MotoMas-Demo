@@ -20,6 +20,7 @@ export type UserRoleEnum =
   | "CAJERO"
   | "CONTADOR"
   | "MARKETING"
+  | "INVENTARIANTE"
   | "SOPORTE_TECNICO";
 
 export const userRoleEnums: UserRoleEnum[] = [
@@ -31,6 +32,7 @@ export const userRoleEnums: UserRoleEnum[] = [
   "CAJERO",
   "CONTADOR",
   "MARKETING",
+  "INVENTARIANTE",
   "SOPORTE_TECNICO",
 ];
 
@@ -43,6 +45,7 @@ export const roleEnumToSpanish: Record<UserRoleEnum, OperationRole> = {
   CAJERO: "Cajero",
   CONTADOR: "Contador",
   MARKETING: "Marketing",
+  INVENTARIANTE: "Inventariante",
   SOPORTE_TECNICO: "Soporte Técnico",
 };
 
@@ -55,6 +58,7 @@ export const spanishToRoleEnum: Record<OperationRole, UserRoleEnum> = {
   Cajero: "CAJERO",
   Contador: "CONTADOR",
   Marketing: "MARKETING",
+  Inventariante: "INVENTARIANTE",
   "Soporte Técnico": "SOPORTE_TECNICO",
 };
 

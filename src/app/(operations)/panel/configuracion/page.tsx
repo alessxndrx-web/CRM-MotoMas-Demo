@@ -130,6 +130,21 @@ export default async function SettingsPage() {
         }))}
       />
 
+      {isAdmin && (
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <div className="flex items-center gap-3">
+            <UsersRound aria-hidden className="size-5 text-sb-accent" />
+            <div>
+              <h3 className="font-semibold text-sb-text">Equipo y traslados</h3>
+              <p className="text-sm text-sb-text-muted">Cambia de sede a un usuario, revisa su cartera y administra las líneas de WhatsApp.</p>
+            </div>
+          </div>
+          <Link href="/panel/configuracion/equipo" className="inline-flex items-center gap-2 rounded-lg border border-sb-border px-4 py-2 text-sm font-semibold text-sb-text hover:bg-sb-surface-muted">
+            Gestionar equipo <ArrowRight aria-hidden className="size-4" />
+          </Link>
+        </Card>
+      )}
+
       {canManageBranches(session.roleEnum) ? (
         <BranchAdminPanel branches={adminBranches} />
       ) : null}
@@ -142,3 +157,5 @@ export default async function SettingsPage() {
     </section>
   );
 }
+import Link from "next/link";
+import { ArrowRight, UsersRound } from "lucide-react";

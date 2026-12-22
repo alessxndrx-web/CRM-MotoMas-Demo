@@ -126,7 +126,6 @@ export function CustomerFilesDbPanel({
                     active ? "/panel/expedientes" : `/panel/expedientes?expediente=${file.id}`
                   }
                   key={file.id}
-                  scroll={false}
                 >
                   <div>
                     <div className="font-mono text-sm font-semibold text-slate-900">

@@ -30,8 +30,8 @@ import {
   postCashDocumentInTransaction,
   reverseCashDocumentPostingInTransaction,
 } from "@/server/caja/posting";
-import { runFinancialTransaction } from "@/server/finance/transaction";
-import { assertMotorcycleAdvanceAvailable, assertMotorcycleInvoiceAvailable } from "@/server/finance/automation/sale-invoice-guard";
+import { financialTransactionContext, runFinancialTransaction } from "@/server/finance/transaction";
+import { assertMotorcycleAdvanceAvailable, assertMotorcycleInvoiceAvailable, assertMotoMasInvoiceSource } from "@/server/finance/automation/sale-invoice-guard";
 import {
   calculateCashClosingTotals,
   isCashDocumentTypeValue,
@@ -48,10 +48,14 @@ import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
 import { decimalToNumber } from "@/server/finance/money";
 import {
   DATABASE_REQUIRED_ERROR,
+  FinancialRuleError,
   NO_FINANCIAL_PERMISSION_ERROR,
   UNKNOWN_BRANCH_ERROR,
 } from "@/server/finance/errors";
 import { recordFinancialAuditEvent } from "@/server/financial-audit/record";
+import { billableUnit } from "@/server/billing-requests/queries";
+import { markBillingCancelled, recordMotorcycleInvoiceEgress } from "@/server/caja/use-cases/motorcycle-billing";
+import { lockUnit } from "@/server/inventory/unit-lock";
 
 /**
  * PostgreSQL-backed Caja writes (Patch 3.4B). Every action calls requireAuth,
@@ -851,6 +855,11 @@ export async function createCashDocumentAction(
       if (!currentSession || currentSession.status !== "ABIERTO") {
         return { ok: false as const, error: CLOSED_SESSION };
       }
+      if (documentType === "FACTURA" && input.issueNow) {
+        await assertMotoMasInvoiceSource(financialTransactionContext(tx, auth.actor), {
+          saleId: input.saleId ?? null, reservationId: input.reservationId,
+        });
+      }
 
       const created = await tx.cashDocument.create({
         data: {
@@ -937,7 +946,7 @@ export async function createCashDocumentAction(
     ) {
       return { ok: false, error: "El número de documento ya existe." };
     }
-    return { ok: false, error: "No se pudo crear el documento de caja." };
+    return { ok: false, error: error instanceof FinancialRuleError ? error.message : "No se pudo crear el documento de caja." };
   }
 }
 
@@ -956,6 +965,83 @@ export type UpdateCashDocumentInput = {
   currency?: string | null;
   notes?: string | null;
 };
+
+export async function prepareMotorcycleInvoice(input: {
+  requestId: string;
+  cashSessionId: string;
+  netPrice: string;
+  tax: string;
+  currency: string;
+}) {
+  if (process.env.ENABLE_MOTORCYCLE_BILLING_REQUESTS !== "true") {
+    return { ok: false as const, error: "La facturación desde expedientes está desactivada." };
+  }
+  const auth = await authorizeForSession(input.cashSessionId);
+  if (!auth.ok) return auth;
+  const currency = sanitizeCashCurrency(input.currency);
+  const validAmount = (value: string) => /^\d{1,10}(?:\.\d{1,2})?$/.test(value);
+  if (!currency || !validAmount(input.netPrice) || !validAmount(input.tax)) {
+    return { ok: false as const, error: "Indica un precio neto, un IVA y una moneda válidos." };
+  }
+  const subtotal = new Prisma.Decimal(input.netPrice);
+  const tax = new Prisma.Decimal(input.tax);
+  const total = subtotal.plus(tax);
+  if (subtotal.lte(0) || total.gt("9999999999.99")) {
+    return { ok: false as const, error: "Los montos superan los límites de una factura de Caja." };
+  }
+  const { branchId } = auth.cashSession;
+  const result = await runFinancialTransaction({
+    actor: auth.actor,
+    revalidate: cajaRoutes,
+    errorMessage: "No se pudo preparar la factura de motocicleta.",
+    run: async (ctx) => {
+      const request = await ctx.tx.motorcycleBillingRequest.findFirst({
+        where: { id: input.requestId, branchId, company: "MOTOMAS" },
+        include: { file: { include: { customer: true } } },
+      });
+      if (!request) return ctx.fail("Solicitud de MotoMas fuera de alcance del turno.");
+      await lockUnit(ctx.tx, request.unitId);
+      const latest = await ctx.tx.motorcycleBillingRequest.findUniqueOrThrow({
+        where: { id: request.id }, include: { cashDocument: true },
+      });
+      if (latest.status === "DRAFT" && latest.cashDocument?.cashSessionId === auth.cashSession.id) {
+        return { documentId: latest.cashDocument.id };
+      }
+      const turn = await ctx.tx.cashSession.findUnique({ where: { id: auth.cashSession.id } });
+      const unit = await ctx.tx.motorcycleUnit.findFirst({
+        where: { ...billableUnit, id: request.unitId, branchId, company: "MOTOMAS" },
+      });
+      const customer = request.file.customer;
+      if (turn?.status !== "ABIERTO") return ctx.fail(CLOSED_SESSION);
+      if (!unit || request.file.branchId !== branchId || customer.branchId !== branchId || customer.archivedAt ||
+          latest.status !== "PENDING") return ctx.fail("La solicitud o la disponibilidad de la moto cambiaron.");
+      const motorcycleDescription = `${unit.name} · VIN ${unit.chassisNumber}`;
+      const document = await ctx.tx.cashDocument.create({ data: {
+        branchId, cashSessionId: turn.id, issuedByUserId: ctx.actor.userId,
+        customerId: customer.id, thirdPartyName: customer.name,
+        type: "FACTURA", documentNumber: generateDocumentNumber("FACTURA"),
+        concept: `Motocicleta · ${request.reference}`,
+        motorcycleDescription,
+        description: request.gifts.length ? `Regalías: ${request.gifts.join(", ")}` : null,
+        subtotal, tax, total, currency,
+        items: { create: { description: motorcycleDescription, unitPrice: subtotal, total } },
+      } });
+      const claimed = await ctx.tx.motorcycleBillingRequest.updateMany({
+        where: { id: request.id, status: "PENDING" },
+        data: { status: "DRAFT", cashDocumentId: document.id },
+      });
+      ctx.ensure(claimed.count === 1, "La solicitud cambió. Actualiza la página.");
+      await ctx.audit({
+        domain: "CAJA", action: "CASH_DOCUMENT_CREATED", entityType: "CASH_DOCUMENT",
+        entityId: document.id, entityCode: document.documentNumber, branchId,
+        before: null, after: cashDocumentAuditSnapshot(document),
+      });
+      return { documentId: document.id };
+    },
+  });
+  if (!result.ok) return result;
+  return { ok: true as const, ...result.data };
+}
 
 export async function updateCashDocumentAction(
   input: UpdateCashDocumentInput,
@@ -1168,7 +1254,7 @@ export async function issueCashDocumentAction(input: {
   // now goes through `ctx.fail`, which rolls back.
   const result = await runFinancialTransaction({
     actor: auth.actor,
-    revalidate: cajaRoutes,
+    revalidate: [...cajaRoutes, "/panel/inventario", "/panel/inventario/movimientos", "/panel/clientes"],
     errorMessage: "No se pudo emitir el documento.",
     run: async (ctx) => {
       const current = await ctx.tx.cashDocument.findUnique({
@@ -1234,6 +1320,7 @@ export async function issueCashDocumentAction(input: {
       const updated = await ctx.tx.cashDocument.findUniqueOrThrow({
         where: { id: current.id },
       });
+      await recordMotorcycleInvoiceEgress(ctx, updated);
       await ctx.audit({
         domain: "CAJA",
         action: "CASH_DOCUMENT_ISSUED",
@@ -1320,6 +1407,7 @@ export async function cancelCashDocumentAction(input: {
         updated.id,
         `Anulación del documento ${updated.documentNumber}: ${reason}`,
       );
+      await markBillingCancelled(ctx, updated.id);
       return { ok: true as const };
     },
   });

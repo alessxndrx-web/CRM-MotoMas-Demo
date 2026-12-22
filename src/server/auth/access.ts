@@ -55,7 +55,7 @@ export function canManageInventory(role: UserRoleEnum): boolean {
 
 /** Motorcycle control does not grant purchasing or spare-parts permissions. */
 export function canManageMotorcycleInventory(role: UserRoleEnum): boolean {
-  return canManageInventory(role) || role === "LIDER_VENTAS";
+  return canManageInventory(role) || role === "LIDER_VENTAS" || role === "INVENTARIANTE";
 }
 
 export function canRegisterMotorcycleIngress(role: UserRoleEnum): boolean {
@@ -72,7 +72,7 @@ export function isGlobalScopeRole(role: UserRoleEnum): boolean {
 
 /** Unit availability has no costs; reading it does not authorize movements. */
 export function canViewInventory(role: UserRoleEnum): boolean {
-  return canManageInventory(role) || canOperateCrm(role);
+  return canManageMotorcycleInventory(role) || canOperateCrm(role);
 }
 
 export type BranchScope =

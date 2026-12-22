@@ -18,7 +18,6 @@ function current(s: Personal): Prisma.CustomerWhereInput {
     OR: [
       { assignedSellerId: s.userId },
       { assignedSellerId: null, assignedAt: null },
-      { deskOwnerId: s.userId, deskClosed: false },
     ],
   };
 }
@@ -64,8 +63,13 @@ export function personalFile(s: Personal): Prisma.CustomerFileWhereInput {
     customer: { is: current(s) },
     OR: [
       { sellerId: s.userId },
-      { customer: { is: { assignedSellerId: s.userId } } },
-      { lead: { is: personalLead(s) } },
+      {
+        sellerId: null,
+        OR: [
+          { customer: { is: { assignedSellerId: s.userId } } },
+          { lead: { is: personalLead(s) } },
+        ],
+      },
     ],
   };
 }
@@ -74,12 +78,14 @@ export function personalActivity(s: Personal): Prisma.ActivityWhereInput {
   const lead = { lead: { is: personalLead(s) } };
   return {
     branch: { code: s.branchCode ?? "", isActive: true },
+    AND: [
+      { OR: [{ customerId: null }, { customer: { is: personalCustomer(s) } }] },
+      { OR: [{ customerFileId: null }, file] },
+    ],
     OR: [
       { userId: s.userId, status: "PENDIENTE" },
       {
         AND: [
-          { OR: [{ customerId: null }, { customer: { is: current(s) } }] },
-          { OR: [{ customerFileId: null }, file] },
           { OR: [{ leadId: null }, lead] },
           {
             OR: [

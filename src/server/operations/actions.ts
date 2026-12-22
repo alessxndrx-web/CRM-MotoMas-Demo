@@ -22,10 +22,12 @@ import {
   canRegisterSales,
   canReviewReservationPaymentProofs,
   canManageTransfers,
+  getCrmScopeForUser,
   getOperationsScopeForUser,
 } from "@/server/auth/access";
 import { getCurrentUserSession } from "@/server/auth/context";
 import { GLOBAL_BRANCH_ID } from "@/server/auth/roles";
+import { personalCustomer, personalFile } from "@/server/crm/scope";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
 import {
   notifyUsers,
@@ -80,56 +82,24 @@ function generateCode(prefix: string): string {
   return `${prefix}-${date}-${suffix}`;
 }
 
-/**
- * A Seller may only act on customers linked to them. Admin/Manager pass through.
- *
- * Patch CRM-AUD1 — **la cartera asignada cuenta como vínculo.**
- *
- * Esta comprobación reconocía dos vías: un lead del vendedor, o un expediente
- * suyo. CRM-QA1 añadió una tercera —`Customer.assignedSellerId`, el reparto de
- * cartera— y actualizó el lado de **lectura** (`listCustomers` la incluye en su
- * alcance personal) sin tocar el de **escritura**, que es este.
- *
- * El resultado era una contradicción que el vendedor sufría de frente: su líder
- * le asignaba un cliente, el cliente aparecía en su lista, y al intentar
- * reservarle una moto el servidor respondía «Solo puedes reservar para tus
- * clientes o expedientes». Un cliente que se ve y no se puede trabajar.
- *
- * Las tres vías son la misma pregunta —¿este cliente es de este vendedor?— y
- * ahora se responden en el mismo sitio.
- */
-async function sellerOwnsCustomer(
+async function sellerCanUseCustomer(
+  db: Prisma.TransactionClient,
   userId: string,
+  branchCode: string | null,
   customerId: string,
   customerFileId: string | null,
 ): Promise<boolean> {
-  const prisma = getPrisma();
-  if (customerFileId) {
-    const file = await prisma.customerFile.findUnique({
-      where: { id: customerFileId },
-    });
-    if (file && file.sellerId === userId && file.customerId === customerId) {
-      return true;
-    }
-  }
-  const link = await prisma.customer.findFirst({
-    where: {
-      id: customerId,
-      OR: [
-        { assignedSellerId: userId },
-        {
-          leads: {
-            some: {
-              OR: [{ assignedSellerId: userId }, { createdById: userId }],
-            },
-          },
-        },
-        { customerFiles: { some: { sellerId: userId } } },
-      ],
-    },
+  const scope = getCrmScopeForUser("VENDEDOR", branchCode, userId);
+  if (scope.level !== "personal") return false;
+  const customer = await db.customer.findFirst({
+    where: { id: customerId, ...personalCustomer(scope) },
     select: { id: true },
   });
-  return Boolean(link);
+  if (!customer || !customerFileId) return Boolean(customer);
+  return Boolean(await db.customerFile.findFirst({
+    where: { id: customerFileId, customerId, ...personalFile(scope) },
+    select: { id: true },
+  }));
 }
 
 // --- Reservations --------------------------------------------------------
@@ -177,6 +147,12 @@ export async function createReservation(input: {
       };
     }
 
+    if (
+      session.roleEnum === "VENDEDOR" &&
+      !(await sellerCanUseCustomer(prisma, session.uid, actorBranch, input.customerId, fileId))
+    ) {
+      return { ok: false, error: "Solo puedes reservar para tus clientes y expedientes." };
+    }
     const customer = await prisma.customer.findUnique({
       where: { id: input.customerId },
     });
@@ -189,16 +165,6 @@ export async function createReservation(input: {
       if (!file || file.customerId !== input.customerId) {
         return { ok: false, error: "El expediente no corresponde al cliente." };
       }
-    }
-
-    if (
-      session.roleEnum === "VENDEDOR" &&
-      !(await sellerOwnsCustomer(session.uid, input.customerId, fileId))
-    ) {
-      return {
-        ok: false,
-        error: "Solo puedes reservar para tus clientes o expedientes.",
-      };
     }
 
     // Esta lectura se conserva **sólo para producir el mensaje legible**. La
@@ -228,6 +194,12 @@ export async function createReservation(input: {
     // No hay movimiento de inventario todavía: nada se ha movido. El movimiento
     // RESERVA se escribe cuando el pago se acredita.
     const created = await prisma.$transaction(async (tx) => {
+      if (
+        session.roleEnum === "VENDEDOR" &&
+        !(await sellerCanUseCustomer(tx, session.uid, actorBranch, input.customerId, fileId))
+      ) {
+        return { ok: false as const, error: "Solo puedes reservar para tus clientes y expedientes." };
+      }
       if (!(await commercialUnitFree(tx, unit))) return null;
       return tx.reservation.create({
         data: {
@@ -248,6 +220,7 @@ export async function createReservation(input: {
         ok: false,
         error: "La moto cambió de estado o tiene un traslado autorizado.",
       };
+    if ("ok" in created) return created;
     revalidatePath("/panel/reservas");
     return {
       ok: true,
@@ -945,7 +918,7 @@ export async function createSale(input: {
 
     if (
       session.roleEnum === "VENDEDOR" &&
-      !(await sellerOwnsCustomer(session.uid, input.customerId, fileId))
+      !(await sellerCanUseCustomer(prisma, session.uid, actorBranch, input.customerId, fileId))
     ) {
       return {
         ok: false,

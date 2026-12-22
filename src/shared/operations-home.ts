@@ -1,6 +1,7 @@
 import type { OperationRole } from "@/features/operations/types";
 
 export function getDefaultRouteForSession(session: { role: OperationRole }) {
+  if (session.role === "Inventariante") return "/panel/inventario/movimientos";
   if (session.role === "Vendedor Call Center") return "/panel/clientes/atencion";
   if (session.role === "Marketing") return "/panel/marketing";
   if (session.role === "Soporte Técnico") return "/panel/soporte";

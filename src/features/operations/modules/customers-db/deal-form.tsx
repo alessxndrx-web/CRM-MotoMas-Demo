@@ -13,6 +13,7 @@ type DealFormProps = {
     lender: string | null;
     financeStatus: string | null;
     financeNote: string | null;
+    notes: string | null;
   };
 };
 
@@ -35,6 +36,10 @@ export function DealForm({ customerId, customerVersion, file }: DealFormProps) {
       <label>
         Detalle comercial · sin aprobación crediticia
         <textarea name="financeNote" defaultValue={file.financeNote ?? ""} />
+      </label>
+      <label>
+        Observaciones del expediente
+        <textarea name="notes" defaultValue={file.notes ?? ""} maxLength={1000} rows={3} />
       </label>
     </DeskForm>
   );

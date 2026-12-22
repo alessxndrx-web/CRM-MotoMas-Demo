@@ -6,7 +6,7 @@ import {
   SectionUnavailableNotice,
 } from "@/features/operations/components/legacy-section-divider";
 import { InventoryMovementsClient } from "@/features/operations/modules/inventory-db/inventory-movements-client";
-import { canManageMotorcycleInventory, getBranchScopeForUser } from "@/server/auth/access";
+import { canManageMotorcycleInventory, canManageTransfers, getBranchScopeForUser } from "@/server/auth/access";
 import { requireAuth } from "@/server/auth/context";
 import { listCatalogOptions } from "@/server/catalog/queries";
 import { isDatabaseConfigured } from "@/server/db/prisma";
@@ -102,6 +102,7 @@ npm run prisma:seed        # node prisma/seed.mjs`}</pre>
         }))}
         dbConfigured={dbConfigured}
         isBranchLocked={!scope.global}
+        canTransferBranches={canManageTransfers(session.roleEnum)}
         movements={data.movements}
         units={data.units}
       />

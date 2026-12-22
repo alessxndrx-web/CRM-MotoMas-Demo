@@ -1,3 +1,19 @@
+import type { MotorcycleCompany } from "@prisma/client";
+
+export const motorcycleCompanies = ["MOTOMAS", "GM_MOTOS"] as const satisfies readonly MotorcycleCompany[];
+export const motorcycleCompanyLabels: Record<MotorcycleCompany, string> = {
+  MOTOMAS: "MotoMas",
+  GM_MOTOS: "GM Motos",
+};
+
+export function isMotorcycleCompany(value: unknown): value is MotorcycleCompany {
+  return motorcycleCompanies.some((company) => company === value);
+}
+
+export function companyLabel(company: MotorcycleCompany | null) {
+  return company ? motorcycleCompanyLabels[company] : "Sin identificar";
+}
+
 /**
  * Pure, client-safe inventory types and constants. No database import here so
  * client components can use the DTO shapes and the egress reason catalog.
@@ -34,6 +50,8 @@ export type InventoryUnitDTO = {
   status: MotorcycleUnitStatusValue;
   branchCode: string | null;
   branchName: string;
+  company: MotorcycleCompany | null;
+  inventoryCompany: MotorcycleCompany | null;
   entryDate: string;
   exitDate: string | null;
 };
@@ -49,6 +67,9 @@ export type InventoryMovementDTO = {
   unitName: string;
   branchName: string;
   createdByName: string;
+  company: MotorcycleCompany | null;
+  inventoryCompany: MotorcycleCompany | null;
+  previousInventoryCompany: MotorcycleCompany | null;
 };
 
 export const movementTypeLabels: Record<string, string> = {
