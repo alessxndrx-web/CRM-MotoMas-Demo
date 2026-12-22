@@ -8,6 +8,12 @@ cuando cambia la asignación comercial. Los registros históricos sin autoría
 verificable quedan disponibles para revisión del equipo supervisor según su
 alcance. Esta regla también se aplica a las fichas abiertas por enlace directo.
 
+En **Comunicaciones → Mis registros**, Call Center puede consultar sus leads y
+clientes activos de cualquier sucursal por autoría, incluso sin una sede
+comercial habilitada. Un lead vinculado muestra únicamente los datos del lead.
+La vista es de solo lectura. Las gestiones, expedientes y fichas vinculadas
+siguen sujetas a sus permisos de sucursal.
+
 ## Contexto de CRM-CC1 (14 de octubre de 2026)
 
 Se añade **Vendedor Call Center** con alcance comercial de todas las sucursales.

@@ -50,8 +50,8 @@ test.afterAll(async()=>{
   await db.activity.deleteMany({where:{branchId:{in:branchIds}}});
   await db.creditApplication.deleteMany({where:{branchId:{in:branchIds}}});
   await db.customerFile.deleteMany({where:{id:fileId}});
-  await db.lead.deleteMany({where:{id:leadBId}});
-  await db.customer.deleteMany({where:{id:{in:[customerAId,customerBId]}}});
+  await db.lead.deleteMany({where:{branchId:{in:branchIds}}});
+  await db.customer.deleteMany({where:{branchId:{in:branchIds}}});
   await db.inventoryMovement.deleteMany({where:{branchId:{in:branchIds}}});
   await db.motorcycleUnit.deleteMany({where:{branchId:{in:branchIds}}});
   await db.userPermissionGrant.deleteMany({where:{userId:{in:userIds}}});
@@ -59,6 +59,60 @@ test.afterAll(async()=>{
   await db.user.deleteMany({where:{id:{in:userIds}}});
   await db.branch.deleteMany({where:{id:{in:branchIds}}});
   await db.$disconnect();
+});
+
+test("Mis registros muestra solo lo creado por el operador en todas las sucursales", async ({ page }) => {
+  const operator = users.CALL_CENTER!;
+  const peer = await db.user.create({ data: {
+    name: `${tag}-Otro operador`, email: `${tag}-peer@smoke.local`.toLowerCase(),
+    passwordHash: hashPassword(password), role: "CALL_CENTER", branchId: branchB.id,
+  } });
+  userIds.push(peer.id);
+  const ownCustomer = await db.customer.create({ data: {
+    name: `${tag}-Historial cliente propio`, phone: "82224100", phoneNormalized: "82224100",
+    branchId: branchA.id, createdById: operator.id, assignedSellerId: peer.id,
+  } });
+  const peerCustomer = await db.customer.create({ data: {
+    name: `${tag}-Historial cliente ajeno`, phone: "82224101", phoneNormalized: "82224101",
+    branchId: branchB.id, createdById: peer.id, assignedSellerId: operator.id,
+  } });
+  await db.lead.createMany({ data: [
+    { trackingCode: `${tag}-HIST-PROPIO`, name: `${tag}-Historial lead propio`, phone: "82224102", branchId: branchB.id, createdById: operator.id, customerId: peerCustomer.id },
+    { trackingCode: `${tag}-HIST-AJENO`, name: `${tag}-Historial lead ajeno`, phone: "82224103", branchId: branchA.id, createdById: peer.id, assignedSellerId: operator.id },
+    { trackingCode: `${tag}-HIST-ARCHIVO`, name: `${tag}-Historial lead archivado`, phone: "82224104", branchId: branchA.id, createdById: operator.id, archivedAt: new Date() },
+    ...Array.from({ length: 25 }, (_, i) => ({
+      trackingCode: `${tag}-HIST-${i}`, name: `${tag}-Historial lead ${i}`, phone: "82224105",
+      branchId: branchA.id, createdById: operator.id, createdAt: new Date("2026-01-01"), status: "DESCARTADO" as const,
+    })),
+  ] });
+
+  const url = "/panel/clientes/atencion/historial";
+  await page.goto(url);
+  await expect(page).toHaveURL(/\/login/);
+  await login(page, "CALL_CENTER");
+  await page.goto("/panel/clientes/atencion");
+  await page.getByRole("link", { name: "Ver mis registros" }).click();
+  await expect(page.getByRole("link", { name: "Leads (26)" })).toBeVisible();
+  await expect(page.getByText(`${tag}-Historial lead propio`, { exact: true })).toBeVisible();
+  await expect(page.getByText(branchB.name, { exact: true })).toBeVisible();
+  for (const label of ["lead ajeno", "cliente ajeno", "lead archivado"]) {
+    await expect(page.getByText(`${tag}-Historial ${label}`, { exact: true })).toHaveCount(0);
+  }
+  await page.getByRole("link", { name: "Siguiente" }).click();
+  await expect(page.getByText("Página 2 de 2")).toBeVisible();
+  await expect(page.getByText("Descartado", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Clientes (1)" }).click();
+  await expect(page.getByText(ownCustomer.name, { exact: true })).toBeVisible();
+  await expect(page.getByText(branchA.name, { exact: true })).toBeVisible();
+  await page.goto(`${url}?${new URLSearchParams({ tipo: "clientes", q: peerCustomer.name, userId: peer.id })}`);
+  await expect(page.getByText("No hay coincidencias.")).toBeVisible();
+  await page.goto(`${url}?${new URLSearchParams({ q: `${tag}-HIST-AJENO` })}`);
+  await expect(page.getByText("No hay coincidencias.")).toBeVisible();
+
+  await page.context().clearCookies();
+  await login(page, "VENDEDOR");
+  await page.goto(url);
+  await expect(page.getByRole("heading", { name: "Mis registros", exact: true })).toHaveCount(0);
 });
 
 test("Administrador crea Call Center con sucursal y la cuenta inicia sesión con acceso comercial global",async({page})=>{

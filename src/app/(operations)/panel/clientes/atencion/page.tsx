@@ -16,6 +16,8 @@ import { canUseWhatsAppIntake, getIntakeLineIds } from "@/server/crm/whatsapp-in
 import { notFound } from "next/navigation";
 import { Intake } from "./intake";
 
+const historyHref = "/panel/clientes/atencion/historial";
+
 export default async function Page({
   searchParams,
 }: {
@@ -50,10 +52,10 @@ export default async function Page({
       : [];
   if (!filter || (cc && !branches.some(({ code }) => code === s.branchId)))
     return (
-      <p>
-        Sin sede habilitada. Administración debe conceder acceso en Equipo y
-        traslados.
-      </p>
+      <Card className="space-y-3 p-5">
+        <p>Sin sede habilitada para gestionar atenciones.</p>
+        {cc && <Link className="sb-focus font-semibold text-sb-accent underline" href={historyHref}>Ver mis registros</Link>}
+      </Card>
     );
   const authorized = await activeLines();
   const here = admin
@@ -253,9 +255,12 @@ export default async function Page({
               ? "Supervisión comercial"
               : "Comunicaciones"}
         </h1>
-        <Link className="sb-focus inline-flex items-center gap-2 rounded-lg border border-sb-field bg-sb-surface px-3 py-2 text-sm font-semibold hover:bg-sb-surface-muted" href="/panel/clientes">
-          Clientes y registro <ArrowUpRight className="size-4" aria-hidden />
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {cc && <Link className="sb-focus inline-flex items-center rounded-lg bg-sb-action px-3 py-2 text-sm font-semibold text-white hover:bg-sb-action-hover" href={historyHref}>Mis registros</Link>}
+          <Link className="sb-focus inline-flex items-center gap-2 rounded-lg border border-sb-field bg-sb-surface px-3 py-2 text-sm font-semibold hover:bg-sb-surface-muted" href="/panel/clientes">
+            Clientes y registro <ArrowUpRight className="size-4" aria-hidden />
+          </Link>
+        </div>
       </header>
       <dl className="grid gap-3 sm:grid-cols-3">
         {[
