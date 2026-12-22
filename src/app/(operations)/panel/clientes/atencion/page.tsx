@@ -1,11 +1,17 @@
 import { activeLines } from "@/server/whatsapp/lines";
 import { attentionStats } from "@/server/whatsapp/metrics";
 import Link from "next/link";
+import { ArrowUpRight, CalendarClock, Clock3, MessagesSquare } from "lucide-react";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { WhatsAppIntakeForm } from "@/features/operations/modules/customers-db/whatsapp-intake-form";
 import { requireAuth } from "@/server/auth/context";
 import { canOperateCrm, getCrmScopeForUser } from "@/server/auth/access";
 import { customerScopeFilter, leadListWhere } from "@/server/crm/queries";
 import { switchBranch } from "@/server/crm/desk";
 import { getPrisma } from "@/server/db/prisma";
+import { whatsappIntakeEnabled } from "@/server/crm/whatsapp-intake/model";
+import { canUseWhatsAppIntake, getIntakeLineIds } from "@/server/crm/whatsapp-intake/service";
 import { notFound } from "next/navigation";
 import { Intake } from "./intake";
 
@@ -62,6 +68,9 @@ export default async function Page({
   const lineFilter = {
     businessNumberId: { in: line ? [line.id] : lines.map((l) => l.id) },
   };
+  const intakeEnabled = whatsappIntakeEnabled() && canUseWhatsAppIntake(s);
+  const intakeLines = intakeEnabled ? await getIntakeLineIds(db, s) : [];
+  const unknownLines = admin ? lineFilter.businessNumberId.in : lineFilter.businessNumberId.in.filter((id) => intakeLines.includes(id));
   const supervisor = admin || s.roleEnum === "GERENTE";
   const operators = supervisor
     ? await db.user.findMany({
@@ -166,13 +175,19 @@ export default async function Page({
             },
             orderBy: { createdAt: "asc" },
             take: 20,
-            select: { id: true, name: true, motorcycleInterest: true },
+            select: {
+              id: true, name: true, motorcycleInterest: true, assignedSellerId: true,
+              ...(intakeEnabled ? { whatsappMessages: {
+                where: { ...lineFilter, direction: "ENTRANTE", body: { not: null } },
+                orderBy: { createdAt: "desc" }, take: 1, select: { id: true },
+              } } : {}),
+            },
           })
         : [],
-      admin
+      unknownLines.length > 0
         ? db.whatsAppMessage.findMany({
             where: {
-              ...lineFilter,
+              businessNumberId: { in: unknownLines },
               direction: "ENTRANTE",
               customerId: null,
               leadId: null,
@@ -205,7 +220,7 @@ export default async function Page({
         },
       }),
     ]);
-  if (unknown.length)
+  if (admin && unknown.length)
     await db.userAuditLog.create({
       data: {
         actorUserId: s.uid,
@@ -224,22 +239,31 @@ export default async function Page({
       p: String(p),
     });
   return (
-    <section className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold">
+    <section className="space-y-5 text-sb-text">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">
           {cc
             ? "Call Center"
             : admin || s.roleEnum === "GERENTE"
               ? "Supervisión comercial"
               : "Comunicaciones"}
         </h1>
-        <p>
-          {mine} atenciones a mi cargo · {today} compromisos pendientes de hoy ·{" "}
-          {overdue} vencidos
-        </p>
+        <Link className="sb-focus inline-flex items-center gap-2 rounded-lg border border-sb-field bg-sb-surface px-3 py-2 text-sm font-semibold hover:bg-sb-surface-muted" href="/panel/clientes">
+          Clientes y registro <ArrowUpRight className="size-4" aria-hidden />
+        </Link>
       </header>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {[
+          { label: "Atenciones a mi cargo", count: mine, Icon: MessagesSquare },
+          { label: "Compromisos de hoy", count: today, Icon: CalendarClock },
+          { label: "Compromisos vencidos", count: overdue, Icon: Clock3 },
+        ].map(({ label, count, Icon }) => <Card key={label} className="flex items-center gap-3 border-sb-border px-4 py-3">
+          <Icon className="size-5 text-sb-accent" aria-hidden />
+          <div><dt className="text-sm text-sb-text-muted">{label}</dt><dd className="text-xl font-semibold tabular-nums">{count}</dd></div>
+        </Card>)}
+      </dl>
       {stats && (
-        <section className="rounded-xl border p-4">
+        <section className="space-y-2 rounded-xl border border-sb-border bg-sb-surface p-4 text-sm shadow-sm">
           <h2 className="font-semibold">Supervisión · últimos 30 días</h2>
           <p>
             {stats.pending} hilos abiertos sin respuesta · {stats.answered} con
@@ -255,7 +279,7 @@ export default async function Page({
             {stats.complaints} quejas y {stats.evaluations} evaluaciones en el
             equipo
           </p>
-          <small>
+          <small className="block text-sb-text-muted">
             Un hilo por cliente y línea. Desde la primera entrada del período
             hasta la primera respuesta humana enviada. Las notas de calidad
             incluyen todas las líneas. El filtro de responsable se aplica a la
@@ -264,11 +288,12 @@ export default async function Page({
         </section>
       )}
       {cc && (
-        <form action={switchBranch}>
+        <form action={switchBranch} className="flex flex-wrap items-center gap-3">
           <select
             aria-label="Sucursal comercial"
             name="branch"
             defaultValue={s.branchId}
+            className="sb-focus rounded-lg border border-sb-field bg-sb-surface px-3 py-2 text-sm"
           >
             {branches.map((b) => (
               <option key={b.code} value={b.code}>
@@ -276,22 +301,16 @@ export default async function Page({
               </option>
             ))}
           </select>{" "}
-          <button>Cambiar sucursal</button>
+          <Button type="submit" variant="secondary">Cambiar sucursal</Button>
         </form>
       )}
-      <Link
-        className="inline-block rounded-lg bg-slate-900 px-4 py-2 text-white"
-        href="/panel/clientes"
-      >
-        Clientes y registro
-      </Link>
-      <form className="flex flex-wrap gap-3">
+      <form className="flex flex-wrap gap-3 rounded-xl border border-sb-border bg-sb-surface p-4 [&_select]:rounded-lg [&_select]:border [&_select]:border-sb-field [&_select]:bg-sb-surface [&_select]:px-2 [&_select]:py-2">
         <input
           aria-label="Buscar"
           name="q"
           placeholder="Nombre o teléfono"
           defaultValue={q}
-          className="rounded border p-2"
+          className="sb-focus min-w-0 grow rounded-lg border border-sb-field bg-sb-surface px-3 py-2"
         />
         <select aria-label="Estado" name="filter" defaultValue={tab}>
           {[
@@ -327,36 +346,41 @@ export default async function Page({
             ))}
           </select>
         )}
-        <button>Filtrar</button>
+        <Button type="submit">Filtrar</Button>
       </form>
       {contacts.length > 0 && (
-        <details open>
-          <summary>Solicitudes pendientes · primeras {contacts.length}</summary>
+        <details open className="rounded-xl border border-sb-border bg-sb-surface px-4 py-3 shadow-sm">
+          <summary className="cursor-pointer font-semibold">Solicitudes pendientes · {contacts.length}</summary>
           {contacts.map((l) => (
             <div
               key={l.id}
-              className="flex flex-wrap justify-between border-b py-2"
+              className="grid gap-2 border-t border-sb-border py-3 first-of-type:mt-3"
             >
-              {l.name} · {l.motorcycleInterest}
+              <p className="text-sm"><strong>{l.name}</strong>{l.motorcycleInterest && <span className="text-sb-text-muted"> · {l.motorcycleInterest}</span>}</p>
               <Intake lead={l.id} />
+              {intakeEnabled && l.assignedSellerId && l.whatsappMessages?.[0] && <WhatsAppIntakeForm messageId={l.whatsappMessages[0].id} />}
             </div>
           ))}
         </details>
       )}
       {unknown.length > 0 && (
-        <details>
-          <summary>Mensajes sin cliente · revisión administrativa</summary>
+        <details className="rounded-xl border border-sb-border bg-sb-surface px-4 py-3 shadow-sm">
+          <summary className="cursor-pointer font-semibold">{admin ? "Mensajes sin cliente · revisión administrativa" : "Captaciones de mis líneas de WhatsApp"}</summary>
           {unknown.map((m) => (
-            <div key={m.id} className="border-b py-3">
-              {lines.find((l) => l.id === m.businessNumberId)?.label} ·{" "}
-              {m.phone} · {m.body ?? "Archivo"}
-              <Intake message={m} branches={branches} />
+            <div key={m.id} className="space-y-3 border-t border-sb-border py-3 first-of-type:mt-3">
+              <div>
+                <p className="font-medium">{m.phone} <span className="text-sm text-sb-text-muted">· {lines.find((l) => l.id === m.businessNumberId)?.label}</span></p>
+                <p className="line-clamp-2 break-words text-sm text-sb-text-muted">{m.body ?? "Archivo"}</p>
+              </div>
+              {m.businessNumberId && intakeLines.includes(m.businessNumberId)
+                ? <WhatsAppIntakeForm messageId={m.id} />
+                : admin && <Intake message={m} branches={branches} />}
             </div>
           ))}
         </details>
       )}
-      <div className="divide-y rounded-xl border">
-        {!rows.length && <p className="p-5">Sin resultados.</p>}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {!rows.length && <Card className="border-sb-border p-5 text-sm text-sb-text-muted md:col-span-2 xl:col-span-3">Sin resultados.</Card>}
         {rows.slice(0, 30).map((c) => {
           const last = c.whatsappMessages[0],
             due = c.activities[0]?.scheduledAt;
@@ -371,10 +395,10 @@ export default async function Page({
                   : "") +
                 "#chat"
               }
-              className="grid gap-2 p-4 text-sm hover:underline md:grid-cols-4"
+              className="sb-focus group grid content-start gap-2 rounded-xl border border-sb-border bg-sb-surface p-4 text-sm shadow-sm transition-colors hover:border-sb-accent"
             >
-              <strong>{c.name}</strong>
-              <span>
+              <strong className="flex min-w-0 items-start justify-between gap-2 text-base"><span className="break-words">{c.name}</span><ArrowUpRight className="size-4 shrink-0 text-sb-accent" aria-hidden /></strong>
+              <span className="w-fit rounded-md bg-sb-surface-muted px-2 py-1 text-xs font-medium">
                 {c.deskClosed
                   ? "Finalizada"
                   : last?.status === "FALLIDO"
@@ -385,7 +409,7 @@ export default async function Page({
                         ? "Respondida"
                         : "Sin mensajes"}
               </span>
-              <span>
+              <span className="text-sb-text-secondary">
                 {c.deskOwnerId === s.uid
                   ? "Mía"
                   : c.deskOwnerId
@@ -393,7 +417,7 @@ export default async function Page({
                     : "Libre"}{" "}
                 · {c.deskPriority}
               </span>
-              <span>
+              <span className={due && due < now ? "font-medium text-sb-text" : "text-sb-text-muted"}>
                 {due
                   ? (due < now ? "Vencido · " : "") +
                     due.toLocaleString("es-NI", { timeZone: "America/Managua" })

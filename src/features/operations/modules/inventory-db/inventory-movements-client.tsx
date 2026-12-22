@@ -10,9 +10,13 @@ import { Card } from "@/components/ui/card";
 import {
   registerEgress,
   registerIngress,
+  moveMotorcycleInventory,
 } from "@/server/inventory/actions";
 import {
   egressReasons,
+  companyLabel,
+  motorcycleCompanies,
+  motorcycleCompanyLabels,
   unitStatusLabels,
   type InventoryMovementDTO,
   type InventoryUnitDTO,
@@ -24,12 +28,26 @@ type BranchOption = { code: string; name: string };
 type Banner = { tone: "ok" | "error"; message: string } | null;
 
 const today = () => new Date().toISOString().slice(0, 10);
+const selectStyle = "mt-1 block h-11 w-full rounded-xl border border-sb-field bg-sb-surface px-3 text-sm text-sb-text";
+
+function CompanyField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="text-sm font-medium">
+      {label}
+      <select className={selectStyle} required value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">Selecciona una empresa</option>
+        {motorcycleCompanies.map((company) => <option value={company} key={company}>{motorcycleCompanyLabels[company]}</option>)}
+      </select>
+    </label>
+  );
+}
 
 export function InventoryMovementsClient({
   branchOptions,
   catalogModels,
   dbConfigured,
   isBranchLocked,
+  canTransferBranches,
   movements,
   units,
 }: {
@@ -38,6 +56,7 @@ export function InventoryMovementsClient({
   catalogModels: Array<{ id: string; label: string; brand: string | null; model: string }>;
   dbConfigured: boolean;
   isBranchLocked: boolean;
+  canTransferBranches: boolean;
   movements: InventoryMovementDTO[];
   units: InventoryUnitDTO[];
 }) {
@@ -57,6 +76,7 @@ export function InventoryMovementsClient({
     branchCode: branchOptions[0]?.code ?? "",
     entryDate: today(),
     notes: "",
+    company: "",
   });
 
   const egressableUnits = useMemo(
@@ -94,6 +114,7 @@ export function InventoryMovementsClient({
         engineNumber: "",
         color: "",
         notes: "",
+        company: "",
       }));
       router.refresh();
     });
@@ -107,7 +128,7 @@ export function InventoryMovementsClient({
       return;
     }
     startTransition(async () => {
-      const result = await registerEgress(egress);
+      const result = await registerEgress({ ...egress, company: egressUnit?.company ?? egressOrigin });
       if (!result.ok) {
         setEgressBanner({ tone: "error", message: result.error });
         return;
@@ -115,6 +136,30 @@ export function InventoryMovementsClient({
       setEgressBanner({ tone: "ok", message: "Egreso registrado correctamente." });
       setEgress((current) => ({ ...current, unitId: "", notes: "" }));
       router.refresh();
+    });
+  }
+  const egressUnit = egressableUnits.find((unit) => unit.id === egress.unitId);
+  const [egressOrigin, setEgressOrigin] = useState("");
+  const [pool, setPool] = useState({ unitId: "", origin: "", destination: "", reason: "" });
+  const [poolBanner, setPoolBanner] = useState<Banner>(null);
+  const poolUnits = units.filter((unit) => unit.status === "AVAILABLE" && !unit.exitDate);
+  const poolUnit = poolUnits.find((unit) => unit.id === pool.unitId);
+
+  function submitPool(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!poolUnit) return;
+    setPoolBanner(null);
+    startTransition(async () => {
+      const result = await moveMotorcycleInventory({
+        ...pool,
+        origin: poolUnit.company ?? pool.origin,
+        expectedInventory: poolUnit.inventoryCompany,
+      });
+      if (result.ok) {
+        setPool({ unitId: "", origin: "", destination: "", reason: "" });
+        setPoolBanner({ tone: "ok", message: "Inventario actualizado. La empresa de origen y el VIN se conservan." });
+        router.refresh();
+      } else setPoolBanner({ tone: "error", message: result.error });
     });
   }
 
@@ -134,6 +179,7 @@ export function InventoryMovementsClient({
           </div>
 
           <form className="mt-5 grid gap-4" onSubmit={submitIngress}>
+            <CompanyField label="Empresa de origen e inventario inicial" value={ingress.company} onChange={(company) => setIngress({ ...ingress, company })} />
             <label className="block">
               <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">Modelo del catálogo</span>
               <select
@@ -211,7 +257,7 @@ export function InventoryMovementsClient({
             </span>
             <div>
               <h3 className="text-base font-semibold text-slate-900">Registrar egreso</h3>
-              <p className="text-xs text-slate-500">Baja o salida de una unidad. <a className="underline" href="/panel/traslados">Trasladar entre sucursales</a></p>
+              <p className="text-xs text-slate-500">Baja o salida de una unidad. {canTransferBranches && <a className="underline" href="/panel/traslados">Trasladar entre sucursales</a>}</p>
             </div>
           </div>
 
@@ -220,17 +266,24 @@ export function InventoryMovementsClient({
               <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">Unidad</span>
               <select
                 className="h-11 w-full rounded-xl border border-slate-200 bg-sb-surface px-4 text-sm font-semibold text-slate-900 outline-none transition focus:border-blue-500"
-                onChange={(event) => setEgress({ ...egress, unitId: event.target.value })}
+                onChange={(event) => {
+                  setEgress({ ...egress, unitId: event.target.value });
+                  setEgressOrigin("");
+                }}
+                required
                 value={egress.unitId}
               >
                 <option value="">Selecciona una unidad disponible</option>
                 {egressableUnits.map((unit) => (
                   <option key={unit.id} value={unit.id}>
-                    {unit.chassisNumber} · {unit.name} · {unit.branchName}
+                    {unit.chassisNumber} · {unit.name} · {unit.branchName} · {companyLabel(unit.company)}
                   </option>
                 ))}
               </select>
             </label>
+            {egressUnit && (egressUnit.company ? (
+              <p className="text-sm text-sb-text-secondary">Origen {companyLabel(egressUnit.company)} · Inventario {companyLabel(egressUnit.inventoryCompany)}</p>
+            ) : <CompanyField label="Empresa de origen de la moto" value={egressOrigin} onChange={setEgressOrigin} />)}
 
             <label className="block">
               <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">Motivo</span>
@@ -263,6 +316,27 @@ export function InventoryMovementsClient({
         </Card>
       </div>
 
+      <Card className="space-y-4 p-6">
+        <div>
+          <h3 className="text-base font-semibold">Mover entre inventarios</h3>
+          <p className="text-sm text-sb-text-muted">Conserva el VIN y la sucursal. El historial registra el inventario anterior y el nuevo.</p>
+        </div>
+        <form className="grid items-end gap-3 sm:grid-cols-2" onSubmit={submitPool}>
+          <label className="text-sm font-medium">
+            Unidad disponible
+            <select className={selectStyle} required value={pool.unitId} onChange={(event) => setPool({ unitId: event.target.value, origin: "", destination: "", reason: "" })}>
+              <option value="">Selecciona una unidad</option>
+              {poolUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.chassisNumber} · {unit.name} · {companyLabel(unit.inventoryCompany)}</option>)}
+            </select>
+          </label>
+          {poolUnit && !poolUnit.company && <CompanyField label="Empresa de origen" value={pool.origin} onChange={(origin) => setPool({ ...pool, origin })} />}
+          <CompanyField label="Inventario de destino" value={pool.destination} onChange={(destination) => setPool({ ...pool, destination })} />
+          <TextField label="Motivo del cambio" value={pool.reason} onChange={(reason) => setPool({ ...pool, reason })} required />
+          <Button disabled={pending || !dbConfigured || !poolUnit} type="submit">Guardar cambio de inventario</Button>
+        </form>
+        <BannerView banner={poolBanner} />
+      </Card>
+
       {/* Units */}
       <Card className="overflow-hidden">
         <div className="border-b border-slate-200 p-5">
@@ -279,6 +353,8 @@ export function InventoryMovementsClient({
                   <th className="px-5 py-3">Año</th>
                   <th className="px-5 py-3">Color</th>
                   <th className="px-5 py-3">Sucursal</th>
+                  <th className="px-5 py-3">Empresa de origen</th>
+                  <th className="px-5 py-3">Inventario actual</th>
                   <th className="px-5 py-3">Estado</th>
                   <th className="px-5 py-3">Ingreso</th>
                   <th className="px-5 py-3">Egreso</th>
@@ -292,6 +368,8 @@ export function InventoryMovementsClient({
                     <td className="px-5 py-4 text-slate-500">{unit.year}</td>
                     <td className="px-5 py-4 text-slate-500">{unit.color ?? "—"}</td>
                     <td className="px-5 py-4 text-slate-500">{unit.branchName}</td>
+                    <td className="px-5 py-4 text-slate-500">{companyLabel(unit.company)}</td>
+                    <td className="px-5 py-4 text-slate-500">{companyLabel(unit.inventoryCompany)}</td>
                     <td className="px-5 py-4"><StatusBadge status={unit.status} /></td>
                     <td className="px-5 py-4 text-slate-500">{formatDate(unit.entryDate)}</td>
                     <td className="px-5 py-4 text-slate-500">{unit.exitDate ? formatDate(unit.exitDate) : "—"}</td>
@@ -327,6 +405,7 @@ export function InventoryMovementsClient({
                   <th className="px-5 py-3">Unidad</th>
                   <th className="px-5 py-3">Sucursal</th>
                   <th className="px-5 py-3">Motivo</th>
+                  <th className="px-5 py-3">Inventario</th>
                   <th className="px-5 py-3">Registrado por</th>
                 </tr>
               </thead>
@@ -340,7 +419,14 @@ export function InventoryMovementsClient({
                       <div className="text-xs text-slate-500">{movement.unitName}</div>
                     </td>
                     <td className="px-5 py-4 text-slate-500">{movement.branchName}</td>
-                    <td className="px-5 py-4 text-slate-500">{movement.reason}</td>
+                    <td className="px-5 py-4 text-slate-500">
+                      {movement.reason}
+                      {movement.notes && <p className="mt-1 max-w-sm break-words text-xs">{movement.notes}</p>}
+                    </td>
+                    <td className="px-5 py-4 text-slate-500">
+                      {movement.previousInventoryCompany && `${companyLabel(movement.previousInventoryCompany)} → `}
+                      {companyLabel(movement.inventoryCompany)}
+                    </td>
                     <td className="px-5 py-4 text-slate-500">{movement.createdByName}</td>
                   </tr>
                 ))}
@@ -386,6 +472,7 @@ function BannerView({ banner }: { banner: Banner }) {
   if (!banner) return null;
   return (
     <div
+      role={banner.tone === "ok" ? "status" : "alert"}
       className={
         banner.tone === "ok"
           ? "rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700"

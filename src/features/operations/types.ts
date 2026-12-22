@@ -14,6 +14,7 @@ export type OperationRole =
   | "Contador"
   | "Cajero"
   | "Marketing"
+  | "Inventariante"
   | "Soporte Técnico";
 
 export type OperationBranchId = DesiredBranchId | "all";

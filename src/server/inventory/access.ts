@@ -2,7 +2,7 @@ import { canRegisterMotorcycleIngress, getBranchScopeForUser } from "@/server/au
 import type { SessionPayload } from "@/server/auth/session";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
 
-/** Inventory operations belong to Sales Leads, Managers and Admin; never regular sellers. */
+/** Inventory operators are scoped to their branch unless the role is global. */
 export async function getInventoryIngressAccess(session: SessionPayload) {
   if (!isDatabaseConfigured()) return { allowed: false, branches: [] as Array<{code: string; name: string}> };
   const db = getPrisma();

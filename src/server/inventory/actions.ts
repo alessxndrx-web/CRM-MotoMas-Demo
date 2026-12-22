@@ -5,12 +5,14 @@ import { revalidatePath } from "next/cache";
 
 import {
   canRegisterMotorcycleEgress,
+  canManageMotorcycleInventory,
 } from "@/server/auth/access";
 import { getCurrentUserSession } from "@/server/auth/context";
 import { isPendingBrand } from "@/server/catalog/shared";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
-import { egressReasonConfig } from "@/server/inventory/shared";
+import { egressReasonConfig, isMotorcycleCompany } from "@/server/inventory/shared";
 import { getInventoryIngressAccess } from "@/server/inventory/access";
+import { lockUnit, transferable, liveTransfer } from "@/server/inventory/unit-lock";
 
 export type InventoryActionResult = { ok: true } | { ok: false; error: string };
 
@@ -44,6 +46,8 @@ export type IngressInput = {
   branchCode: string;
   entryDate: string;
   notes: string;
+  company?: string;
+  inventoryCompany?: string;
 };
 
 export async function registerIngress(
@@ -56,6 +60,11 @@ export async function registerIngress(
   const ingressAccess = await getInventoryIngressAccess(session);
   if (!ingressAccess.allowed) {
     return { ok: false, error: "No tienes permiso para registrar ingresos." };
+  }
+  const { company, inventoryCompany } = input;
+  if ((company !== undefined && !isMotorcycleCompany(company)) ||
+      (inventoryCompany !== undefined && (!company || !isMotorcycleCompany(inventoryCompany)))) {
+    return { ok: false, error: "Selecciona una empresa de origen y un inventario válidos." };
   }
 
   let name = input.name.trim();
@@ -132,6 +141,8 @@ export async function registerIngress(
           color: input.color.trim() || null,
           entryDate,
           status: "AVAILABLE",
+          company: company ?? null,
+          inventoryCompany: inventoryCompany ?? company ?? null,
         },
       });
       await recordMotorcycleMovement(tx, {
@@ -161,6 +172,7 @@ export type EgressInput = {
   reason: string;
   exitDate: string;
   notes: string;
+  company?: string;
 };
 
 export async function registerEgress(
@@ -172,6 +184,10 @@ export async function registerEgress(
   if (!session) return { ok: false, error: "Sesión no válida." };
   if (!canRegisterMotorcycleEgress(session.roleEnum)) {
     return { ok: false, error: "No tienes permiso para registrar egresos." };
+  }
+  const { company } = input;
+  if (company !== undefined && !isMotorcycleCompany(company)) {
+    return { ok: false, error: "Selecciona una empresa de origen válida." };
   }
 
   const reasonConfig = egressReasonConfig(input.reason);
@@ -207,12 +223,19 @@ export async function registerEgress(
     }
 
     const moved = await prisma.$transaction(async (tx) => {
-      if (!(await commercialUnitFree(tx, unit))) return false;
+      if (!(await commercialUnitFree(tx, unit, true))) return false;
+      const current = await tx.motorcycleUnit.findUniqueOrThrow({
+        where: { id: unit.id },
+        select: { company: true, inventoryCompany: true },
+      });
+      if (company && current.company && company !== current.company) return false;
       await tx.motorcycleUnit.update({
         where: { id: unit.id },
         data: {
           status: reasonConfig.status,
           exitDate,
+          company: current.company ?? company ?? null,
+          inventoryCompany: current.inventoryCompany ?? current.company ?? company ?? null,
         },
       });
       await recordMotorcycleMovement(tx, {
@@ -226,14 +249,75 @@ export async function registerEgress(
       });
       return true;
     });
-    if (!moved) return {ok:false,error:"La unidad cambió o está comprometida en un traslado."};
+    if (!moved) return {ok:false,error:"La unidad cambió o está comprometida en un traslado o solicitud de facturación."};
 
     revalidatePath("/panel/inventario/movimientos");
+    revalidatePath("/panel/inventario");
     return { ok: true };
   } catch {
     return {
       ok: false,
       error: "No se pudo registrar el egreso. Revisa la conexión a la base de datos.",
     };
+  }
+}
+
+export async function moveMotorcycleInventory(input: {
+  unitId: string;
+  destination: string;
+  origin?: string;
+  expectedInventory: string | null;
+  reason: string;
+}): Promise<InventoryActionResult> {
+  const session = await getCurrentUserSession();
+  if (!session || !canManageMotorcycleInventory(session.roleEnum)) {
+    return { ok: false, error: "No tienes permiso para mover unidades entre inventarios." };
+  }
+  const { destination, origin, expectedInventory } = input;
+  const reason = input.reason?.trim();
+  if (!isMotorcycleCompany(destination) || (origin !== undefined && !isMotorcycleCompany(origin)) ||
+      (expectedInventory !== null && !isMotorcycleCompany(expectedInventory)) || !reason || reason.length > 500) {
+    return { ok: false, error: "Indica el inventario de destino y el motivo del movimiento." };
+  }
+  try {
+    const result = await getPrisma().$transaction(async (tx): Promise<InventoryActionResult> => {
+      await lockUnit(tx, input.unitId);
+      const unit = await tx.motorcycleUnit.findFirst({
+        where: {
+          id: input.unitId,
+          ...transferable,
+          branch: { isActive: true, ...(session.roleEnum === "ADMIN" ? {} : { code: session.branchId }) },
+          transferOrders: { none: liveTransfer },
+        },
+      });
+      if (!unit) return { ok: false, error: "La moto ya no está libre en tu sucursal." };
+      if (unit.company && origin && unit.company !== origin) {
+        return { ok: false, error: "La empresa de origen ya está registrada." };
+      }
+      const company = unit.company ?? origin;
+      if (!company) return { ok: false, error: "Identifica primero la empresa de origen de la moto." };
+      if (unit.inventoryCompany !== expectedInventory) {
+        return { ok: false, error: "El inventario de la moto cambió. Actualiza la página." };
+      }
+      if (unit.company && unit.inventoryCompany === destination) return { ok: true };
+      await tx.motorcycleUnit.update({ where: { id: unit.id }, data: { company, inventoryCompany: destination } });
+      await recordMotorcycleMovement(tx, {
+        motorcycleUnitId: unit.id,
+        branchId: unit.branchId,
+        type: "AJUSTE",
+        reason: unit.inventoryCompany ? "Cambio de inventario de motocicleta" : "Identificación de inventario de motocicleta",
+        notes: reason,
+        previousInventoryCompany: unit.inventoryCompany,
+        createdByUserId: session.uid,
+      });
+      return { ok: true };
+    });
+    if (result.ok) {
+      revalidatePath("/panel/inventario/movimientos");
+      revalidatePath("/panel/inventario");
+    }
+    return result;
+  } catch {
+    return { ok: false, error: "No se pudo mover la unidad entre inventarios." };
   }
 }

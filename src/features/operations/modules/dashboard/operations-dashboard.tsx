@@ -951,6 +951,7 @@ function StatusCard({ label, value }: { label: string; value: number }) {
 }
 
 const dashboardTitle: Record<OperationRole, string> = {
+  Inventariante: "Inventario",
   "Vendedor Call Center": "Call Center",
   Vendedor: "Mi operación comercial",
   "Líder de Ventas": "Mi equipo de ventas",
@@ -963,6 +964,7 @@ const dashboardTitle: Record<OperationRole, string> = {
 };
 
 const dashboardCopy: Record<OperationRole, string> = {
+  Inventariante: "Control de unidades y movimientos de inventario.",
   "Vendedor Call Center": "Atención comercial de todas las sucursales.",
   Vendedor:
     "Resumen conectado a tus leads, clientes, expedientes, reservas, traslados e inventario de sucursal.",

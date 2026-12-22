@@ -7,6 +7,7 @@ export async function lockUnit(tx: Prisma.TransactionClient, id: string) {
 export async function commercialUnitFree(
   tx: Prisma.TransactionClient,
   unit: { id: string; branchId: string; status: string },
+  allowProvisionalEgress = false,
 ) {
   await lockUnit(tx, unit.id);
   const current = await tx.motorcycleUnit.findUnique({
@@ -20,21 +21,33 @@ export async function commercialUnitFree(
     current.status === "IN_TRANSFER"
   )
     return false;
-  return !(await tx.transferOrder.findFirst({
-    where: {
-      motorcycleUnitId: unit.id,
-      status: { in: ["APROBADO", "EN_TRANSITO"] },
-    },
-    select: { id: true },
-  }));
+  const [transfer, billing] = await Promise.all([
+    tx.transferOrder.findFirst({
+      where: { motorcycleUnitId: unit.id, status: { in: ["APROBADO", "EN_TRANSITO"] } },
+      select: { id: true },
+    }),
+    tx.motorcycleBillingRequest.findFirst({
+      where: {
+        activeUnitId: unit.id,
+        status: { in: allowProvisionalEgress ? ["PENDING", "DRAFT"] : ["PENDING", "DRAFT", "PROVISIONAL"] },
+      },
+      select: { id: true },
+    }),
+  ]);
+  return !transfer && !billing;
 }
 
-export const transferable = {
+export const uncommittedMotorcycle = {
   status: "AVAILABLE",
   exitDate: null,
   branch: { isActive: true },
   sales: { none: {} },
   reservations: { none: { status: { in: ["PENDIENTE_PAGO", "ACTIVA"] } } },
+} satisfies Prisma.MotorcycleUnitWhereInput;
+
+export const transferable = {
+  ...uncommittedMotorcycle,
+  billingRequests: { none: { activeUnitId: { not: null }, status: { in: ["PENDING", "DRAFT", "PROVISIONAL"] } } },
 } satisfies Prisma.MotorcycleUnitWhereInput;
 export const liveTransfer = {
   status: { in: ["PENDIENTE", "APROBADO", "EN_TRANSITO"] },

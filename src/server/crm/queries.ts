@@ -128,7 +128,7 @@ async function resolveBranchId(branchCode: string): Promise<string | null> {
   return branch?.id ?? null;
 }
 
-import {personalCustomer,personalLead,personalFile} from "@/server/crm/scope"
+import { personalActivity, personalCustomer, personalLead, personalFile } from "@/server/crm/scope";
 
 /**
  * Patch CRM-QA1 — lo que hay que traer del lead para poder pintar su moto.
@@ -539,6 +539,7 @@ export async function getCustomerFileDetail(
       customer: { include: { branch: true } },
       lead: { include: leadInclude },
       activities: {
+        where: scope.level === "personal" ? personalActivity(scope) : undefined,
         include: { user: true },
         orderBy: { createdAt: "desc" },
         take: LIST_LIMIT,
@@ -593,10 +594,7 @@ export async function canAccessCustomer(
  * {@link getLeadDetail}: el identificador de la URL no es una llave, y no se
  * distingue «no existe» de «no es tuyo».
  *
- * Todo lo relacionado se pide **acotado por el cliente ya autorizado**, no por
- * el alcance otra vez: una vez demostrado que este cliente es suyo, sus reservas
- * son suyas. Lo contrario obligaría a repetir el alcance en seis consultas y a
- * mantenerlo sincronizado en seis sitios.
+ * Los expedientes, leads y actividades de la ficha conservan su propio alcance.
  */
 export async function getCustomerDetail(
   scope: CrmScope,
@@ -614,22 +612,27 @@ export async function getCustomerDetail(
 
   const now = new Date();
   const location=scope.level==="global"?{}:{branchId:customer.branchId}
+  const activityWhere: Prisma.ActivityWhereInput = {
+    ...location,
+    OR: [{ customerId }, { lead: { is: { customerId } } }],
+    ...(scope.level === "personal" ? { AND: [personalActivity(scope)] } : {}),
+  };
   const [leads, activities, files, reservations, payments, sales, nextActivity] =
     await Promise.all([
       prisma.lead.findMany({
-        where: { customerId,...location },
+        where: { customerId, ...location, ...(scope.level === "personal" ? personalLead(scope) : {}) },
         include: { assignedSeller: true },
         orderBy: { createdAt: "desc" },
         take: 20,
       }),
       prisma.activity.findMany({
-        where: { ...location,OR: [{ customerId }, { lead: { is: { customerId } } }] },
+        where: activityWhere,
         include: { user: true },
         orderBy: { createdAt: "desc" },
         take: 15,
       }),
       prisma.customerFile.findMany({
-        where: { customerId,...location },
+        where: { customerId, ...location, ...(scope.level === "personal" ? personalFile(scope) : {}) },
         include: {
           seller: true,
           creditApplication: { select: { id: true, status: true } },
@@ -666,7 +669,7 @@ export async function getCustomerDetail(
       }),
       prisma.activity.findFirst({
         where: {
-          ...location,OR: [{ customerId }, { lead: { is: { customerId } } }],
+          ...activityWhere,
           status: "PENDIENTE",
           scheduledAt: { gte: now },
         },
@@ -811,7 +814,7 @@ export async function getLeadCommercialContext(
       take: 10,
     }),
     prisma.customerFile.findMany({
-      where: { customerId },
+      where: { customerId, ...(scope.level === "personal" ? personalFile(scope) : {}) },
       include: { creditApplication: { select: { status: true } } },
       orderBy: { createdAt: "desc" },
       take: 10,

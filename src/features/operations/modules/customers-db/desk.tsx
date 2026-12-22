@@ -5,13 +5,16 @@ import { getPrisma } from "@/server/db/prisma";
 import { canOperateCrm, getCrmScopeForUser } from "@/server/auth/access";
 import { customerScopeFilter } from "@/server/crm/queries";
 import { DealForm } from "@/features/operations/modules/customers-db/deal-form";
-import { personalFile } from "@/server/crm/scope";
+import { personalActivity, personalFile } from "@/server/crm/scope";
 import {
   checkWhatsAppCredentials,
   canFetchMedia,
 } from "@/server/whatsapp/client";
 import { WHATSAPP_APPROVED_TEMPLATES } from "@/server/whatsapp/shared";
 import { DeskForm } from "@/features/operations/modules/customers-db/desk-form";
+import { WhatsAppIntakeForm } from "@/features/operations/modules/customers-db/whatsapp-intake-form";
+import { whatsappIntakeEnabled } from "@/server/crm/whatsapp-intake/model";
+import { canUseWhatsAppIntake } from "@/server/crm/whatsapp-intake/service";
 
 const date = (d: Date) =>
   d.toLocaleString("es-NI", { timeZone: "America/Managua" });
@@ -43,6 +46,7 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
           status: "PENDIENTE",
           type: "SEGUIMIENTO",
           ...(sup ? {} : { userId: s.uid }),
+          ...(crmScope.level === "personal" ? { AND: [personalActivity(crmScope)] } : {}),
         },
         orderBy: { scheduledAt: "asc" },
         take: 10,
@@ -71,6 +75,9 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
     },
   });
   if (!c) return null;
+  const intakeMessage = whatsappIntakeEnabled() && canUseWhatsAppIntake(s) && c.assignedSellerId && (!c.email || !c.address)
+    ? c.whatsappMessages.find((message) => message.direction === "ENTRANTE" && message.body?.trim())
+    : null;
   const team = await db.user.findMany({
     where: {
       isActive: true,
@@ -130,11 +137,21 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
   );
   return (
     <div className="grid items-start gap-5 text-sm xl:grid-cols-2">
-      <div className="grid min-w-0 gap-3 rounded-2xl border p-5 [&_summary]:cursor-pointer [&_summary]:py-2 [&_summary]:font-semibold">
-        <h2 className="text-lg font-semibold">Atención comercial</h2>
+      <div className="grid min-w-0 gap-3 rounded-xl border border-sb-border bg-sb-surface p-5 shadow-sm [&_summary]:cursor-pointer [&_summary]:rounded-lg [&_summary]:bg-sb-surface-muted [&_summary]:px-3 [&_summary]:py-2.5 [&_summary]:font-semibold">
+        <h2 className="border-b border-sb-border pb-3 text-lg font-semibold tracking-tight">Atención comercial</h2>
         <details>
-          <summary>Contacto e identificación</summary>
+          <summary>{s.roleEnum === "VENDEDOR" ? "Editar datos del cliente" : "Contacto e identificación"}</summary>
           <DeskForm {...props} kind="profile" label="Guardar perfil">
+            {s.roleEnum === "VENDEDOR" && <>
+              <label>
+                Nombre completo
+                <input name="name" autoComplete="name" defaultValue={c.name} maxLength={160} required />
+              </label>
+              <label>
+                Teléfono
+                <input name="phone" type="tel" autoComplete="tel" defaultValue={c.phone} maxLength={30} required />
+              </label>
+            </>}
             {c.foreignId ? (
               <p>Documento extranjero registrado</p>
             ) : (
@@ -225,8 +242,8 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
           ))}
         </details>
       </div>
-      <section id="chat" className="min-w-0 space-y-3 rounded-2xl border p-5">
-        <h2 className="text-lg font-semibold">
+      <section id="chat" className="min-w-0 space-y-3 rounded-xl border border-sb-border bg-sb-surface p-5 shadow-sm">
+        <h2 className="border-b border-sb-border pb-3 text-lg font-semibold tracking-tight">
           WhatsApp Business ·{" "}
           {c.deskClosed
             ? "Finalizada"
@@ -245,6 +262,7 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
             </Link>
           ))}
         </nav>
+        {intakeMessage && <WhatsAppIntakeForm key={intakeMessage.id} messageId={intakeMessage.id} />}
         <details>
           <summary className="cursor-pointer">Responsable y prioridad</summary>
           <DeskForm {...props} kind="owner" label="Actualizar atención">
@@ -280,11 +298,11 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
               key={m.id}
               className={
                 m.direction === "ENTRANTE"
-                  ? "mr-8 rounded-lg border p-3"
-                  : "ml-8 rounded-lg border border-teal-500 p-3"
+                  ? "mr-6 rounded-xl border border-sb-border bg-sb-surface-muted p-3"
+                  : "ml-6 rounded-xl border border-teal-500/60 bg-sb-surface p-3"
               }
             >
-              <small>
+              <small className="text-sb-text-muted">
                 {date(m.createdAt)} ·{" "}
                 {m.origin === "APP"
                   ? "Aplicación móvil"

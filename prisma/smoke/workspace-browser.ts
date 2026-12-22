@@ -55,7 +55,7 @@ try{
  assert.equal(file.lender,"No aplica")
  assert.equal(file.financeStatus,null)
  console.log("PASS nueve financieras, selección múltiple, edición y No aplica")
- await page.getByText("Contacto e identificación",{exact:true}).click()
+ await page.getByText("Editar datos del cliente",{exact:true}).click()
  await page.locator('input[name="address"]').fill("Ensayo")
  await page.getByText("Programar seguimiento",{exact:true}).click()
  assert.equal(await page.locator('input[name="address"]').inputValue(),"Ensayo")

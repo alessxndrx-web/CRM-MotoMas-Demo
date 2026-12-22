@@ -46,6 +46,7 @@ enum UserRole {
   CONTADOR
   MARKETING
   SOPORTE_TECNICO
+  INVENTARIANTE
 }
 
 // Internal help-desk foundation (Patch 4.0E). Attachments, notifications and
@@ -641,6 +642,7 @@ enum AccountingEventComponent {
 }
 
 model Branch {
+  motorcycleBillingRequests MotorcycleBillingRequest[]
   operationalPostings OperationalPosting[]
   messagingLines MessagingLine[]
   operators User[] @relation("CommercialBranches")
@@ -712,6 +714,7 @@ model Branch {
 }
 
 model User {
+  intakeMessagingLines MessagingLine[] @relation("MessagingLineIntakeSeller")
   department String?
   commercialBranches Branch[] @relation("CommercialBranches")
   crmApprovedBases CrmReceivableBasis[] @relation("CrmBasisApprover")
@@ -899,12 +902,19 @@ model MotorcycleCatalogModel {
   @@map("motorcycle_catalog_models")
 }
 
+enum MotorcycleCompany {
+  MOTOMAS
+  GM_MOTOS
+}
+
 model MotorcycleUnit {
   acquisitionCost Decimal? @map("acquisition_cost") @db.Decimal(12, 2)
   acquisitionCurrency String? @map("acquisition_currency")
   id             String               @id @default(cuid())
   catalogModelId String?              @map("catalog_model_id")
   branchId       String               @map("branch_id")
+  company        MotorcycleCompany?
+  inventoryCompany MotorcycleCompany? @map("inventory_company")
   name           String
   brand          String
   model          String
@@ -924,6 +934,7 @@ model MotorcycleUnit {
   reservations   Reservation[]
   sales          Sale[]
   transferOrders TransferOrder[]
+  billingRequests MotorcycleBillingRequest[]
 
   @@index([branchId, status])
   @@index([status])
@@ -935,6 +946,9 @@ model InventoryMovement {
   motorcycleUnitId String                @map("motorcycle_unit_id")
   branchId         String                @map("branch_id")
   type             InventoryMovementType
+  company          MotorcycleCompany?
+  inventoryCompany MotorcycleCompany?  @map("inventory_company")
+  previousInventoryCompany MotorcycleCompany? @map("previous_inventory_company")
   date             DateTime              @default(now())
   reason           String
   notes            String?
@@ -1429,6 +1443,7 @@ model UserPermissionGrant {
 }
 
 model CustomerFile {
+  billingRequests MotorcycleBillingRequest[]
   initialFor String? @unique
   commercialStage String @default("Nuevo")
   lender String?
@@ -1936,6 +1951,7 @@ model CashSession {
 }
 
 model CashDocument {
+  motorcycleBillingRequest MotorcycleBillingRequest?
   id                    String             @id @default(cuid())
   cashSessionId         String?            @map("cash_session_id")
   branchId              String             @map("branch_id")
@@ -1991,6 +2007,40 @@ model CashDocument {
   @@index([reservationId])
   @@index([relatedDocumentId])
   @@map("cash_documents")
+}
+
+enum MotorcycleBillingStatus {
+  PENDING
+  DRAFT
+  ISSUED
+  PROVISIONAL
+  CANCELLED
+}
+
+model MotorcycleBillingRequest {
+  id               String                 @id @default(cuid())
+  reference        String                 @unique
+  fileId           String                 @map("file_id")
+  unitId           String                 @map("unit_id")
+  branchId         String                 @map("branch_id")
+  activeUnitId     String?                @unique @map("active_unit_id")
+  company          MotorcycleCompany
+  requestedById    String                 @map("requested_by_id")
+  gifts            String[]
+  notes            String?
+  status           MotorcycleBillingStatus @default(PENDING)
+  cashDocumentId   String?                @unique @map("cash_document_id")
+  processedAt      DateTime?              @map("processed_at")
+  createdAt        DateTime               @default(now()) @map("created_at")
+
+  file         CustomerFile   @relation(fields: [fileId], references: [id])
+  unit         MotorcycleUnit @relation(fields: [unitId], references: [id])
+  branch       Branch         @relation(fields: [branchId], references: [id])
+  cashDocument CashDocument?  @relation(fields: [cashDocumentId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([fileId, createdAt])
+  @@map("motorcycle_billing_requests")
 }
 
 model CashDocumentItem {
@@ -4862,9 +4912,12 @@ model MessagingLine {
   label String
   branchId String?
   branch Branch? @relation(fields:[branchId],references:[id],onDelete:Restrict)
+  intakeSellerId String?
+  intakeSeller User? @relation("MessagingLineIntakeSeller", fields:[intakeSellerId], references:[id], onDelete:SetNull)
   enabled Boolean @default(false)
   updatedAt DateTime @updatedAt
   @@index([branchId,enabled])
+  @@index([intakeSellerId])
 }
 
 model PendingMessageStatus {

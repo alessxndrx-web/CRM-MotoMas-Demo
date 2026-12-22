@@ -19,11 +19,27 @@ async function lockRelatedSale(ctx: FinancialTransactionContext, source: SaleSou
   return saleId;
 }
 
+export async function assertMotoMasInvoiceSource(ctx: FinancialTransactionContext, source: SaleSource) {
+  if (!source.saleId && !source.reservationId) return;
+  const unit = await ctx.tx.motorcycleUnit.findFirst({
+    where: {
+      company: "GM_MOTOS",
+      OR: [
+        ...(source.saleId ? [{ sales: { some: { id: source.saleId } } }] : []),
+        ...(source.reservationId ? [{ reservations: { some: { id: source.reservationId } } }] : []),
+      ],
+    },
+    select: { id: true },
+  });
+  ctx.ensure(!unit, "Las motos de GM Motos se tramitan con una constancia provisional desde su expediente.");
+}
+
 export async function assertMotorcycleInvoiceAvailable(ctx: FinancialTransactionContext, source: {
   id: string;
   type: string;
 } & SaleSource, origin: "caja" | "accounting") {
   if (source.type !== "FACTURA") return;
+  if (origin === "caja") await assertMotoMasInvoiceSource(ctx, source);
   const saleId = await lockRelatedSale(ctx, source);
   if (!saleId) return;
   const operational = await ctx.tx.operationalPosting.findUnique({ where: { key: `MOTO_SALE:${saleId}` }, include: {

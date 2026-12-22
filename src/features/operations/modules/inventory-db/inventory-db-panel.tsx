@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/feedback";
 import { StatusBadge, defineStatuses } from "@/components/ui/status";
 import { FilterBar } from "@/components/ui/toolbar";
-import { unitStatusLabels, type InventoryUnitDTO } from "@/server/inventory/shared";
+import { companyLabel, unitStatusLabels, type InventoryUnitDTO } from "@/server/inventory/shared";
 
 /**
  * Patch INT1 — el inventario que la empresa tiene, no el que tenía este navegador.
@@ -63,7 +63,7 @@ export function InventoryDbPanel({
     const term = search.trim().toLowerCase();
     if (
       term &&
-      !`${unit.name} ${unit.brand} ${unit.model} ${unit.chassisNumber}`
+      !`${unit.name} ${unit.brand} ${unit.model} ${unit.chassisNumber} ${companyLabel(unit.company)} ${companyLabel(unit.inventoryCompany)}`
         .toLowerCase()
         .includes(term)
     ) {
@@ -98,6 +98,17 @@ export function InventoryDbPanel({
       id: "sucursal",
       header: "Sucursal",
       cell: (unit) => unit.branchName,
+      hideOnMobile: true,
+    },
+    {
+      id: "origen",
+      header: "Origen",
+      cell: (unit) => companyLabel(unit.company),
+    },
+    {
+      id: "inventario",
+      header: "Inventario",
+      cell: (unit) => companyLabel(unit.inventoryCompany),
       hideOnMobile: true,
     },
     {
@@ -145,7 +156,7 @@ export function InventoryDbPanel({
           }}
           onSearchChange={setSearch}
           search={search}
-          searchPlaceholder="Nombre, marca, modelo o chasis…"
+          searchPlaceholder="Moto, chasis o empresa…"
         />
 
         {units.length === 0 ? (

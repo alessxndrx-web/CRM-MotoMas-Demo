@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { CustomerDetailPanel } from "@/features/operations/modules/customers-db/customer-detail-panel";
+import { MotorcycleBillingForm } from "@/features/operations/modules/customers-db/motorcycle-billing-form";
+import { getCustomerBilling } from "@/server/billing-requests/queries";
 import {
   canChangeCustomerBranch,
   canManagePaymentRequests,
@@ -65,7 +67,10 @@ export default async function CustomerDetailPage({
     canChangeCustomerBranch(session.roleEnum) &&
     (isGlobalScopeRole(session.roleEnum) ||
       detail.customer.branchCode === session.branchId);
-  const branches = canChangeBranch ? await listActiveBranches() : [];
+  const [branches, billing] = await Promise.all([
+    canChangeBranch ? listActiveBranches() : [],
+    process.env.ENABLE_MOTORCYCLE_BILLING_REQUESTS === "true" ? getCustomerBilling(session, customerId) : null,
+  ]);
 
   return (
     <section className="space-y-6">
@@ -77,6 +82,7 @@ export default async function CustomerDetailPage({
         description="Todo lo que este cliente tiene abierto, y qué toca hacer a continuación."
         title={detail.customer.name}
       />
+      {billing && <MotorcycleBillingForm data={billing} />}
       <Desk id={customerId} line={(await searchParams).line}/>
       <CustomerDetailPanel
         branches={branches}

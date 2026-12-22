@@ -7,7 +7,7 @@ import {canOperateCrm,getCrmScopeForUser} from "@/server/auth/access"
 import {getPrisma} from "@/server/db/prisma"
 import {customerScopeFilter} from "@/server/crm/queries"
 import {formatId,validId,financeStates,stages} from "@/server/crm/commercial"
-import {normalizeCedula} from "@/server/crm/shared"
+import { normalizeCedula, normalizePhone, phoneMatchKeys, sanitizeText } from "@/server/crm/shared"
 import {lockIdentity} from "@/server/crm/identity"
 import {personalFile} from "@/server/crm/scope"
 
@@ -38,17 +38,47 @@ export async function saveDesk(id:string,kind:string,data:FormData){
   let description=kind
   if(kind==="profile"){
    const cedula=formatId(field("cedula"))
-   const changed=normalizeCedula(cedula)!==(c.cedulaNormalized??normalizeCedula(c.cedula??""))
-   if(changed){
+   const key=normalizeCedula(cedula)
+   const changedId=data.has("cedula")&&key!==(c.cedulaNormalized??normalizeCedula(c.cedula??""))
+   if(changedId){
     if(c.cedula||c.foreignId||!validId(cedula))return "Revisa el formato o solicita corrección a Gerencia."
-    const key=normalizeCedula(cedula)
-    await lockIdentity(tx,{phone:c.phone,cedula:key})
-    if(await tx.customer.count({where:{cedulaNormalized:key,id:{not:id}}}))return "Coincidencia de identidad. Solicita revisión."
-    description="IDENTIFICATION_ADDED"
    }
    const email=field("email")
    if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return "Revisa el correo."
-   await tx.customer.update({where,data:{address:field("address")||null,email:email||null,...changed?{cedula,cedulaNormalized:normalizeCedula(cedula)}:{}}})
+   const name = s.roleEnum === "VENDEDOR" && data.has("name") ? sanitizeText(field("name")) : c.name
+   const currentPhone = normalizePhone(c.phone)
+   const phone = s.roleEnum === "VENDEDOR" && data.has("phone") ? normalizePhone(field("phone")) : currentPhone
+   const changedName = name !== c.name
+   const changedPhone = phone !== currentPhone
+   if (changedName && (!name || name.length > 160)) return "Completa el nombre del cliente con hasta 160 caracteres."
+   if (changedPhone && (!/^[+\d().\s-]+$/.test(field("phone")) || !/^\d{8,15}$/.test(phone))) {
+    return "Ingresa un teléfono válido de 8 a 15 dígitos."
+   }
+   if (changedPhone || changedId) await lockIdentity(tx, { phone, cedula: changedId ? key : c.cedulaNormalized })
+   if (changedId && await tx.customer.count({where:{cedulaNormalized:key,id:{not:id}}})) return "Coincidencia de identidad. Solicita revisión."
+   if (changedPhone) {
+    const keys = phoneMatchKeys(phone)
+    const [customerMatch, unrelatedLead] = await Promise.all([
+     tx.customer.findFirst({ where: { id: { not: id }, phoneNormalized: { in: keys } }, select: { id: true } }),
+     tx.lead.findFirst({
+      where: { phone: { in: keys }, OR: [{ customerId: null }, { customerId: { not: id } }] },
+      select: { id: true },
+     }),
+    ])
+    if (customerMatch || unrelatedLead) return "El teléfono requiere revisión antes de guardarlo."
+   }
+   const address = field("address") || null
+   await tx.customer.update({where,data:{
+    address, email: email || null,
+    ...(changedId ? { cedula, cedulaNormalized: key } : {}),
+    ...(changedName ? { name } : {}),
+    ...(changedPhone ? { phone, phoneNormalized: phone, deskVersion: { increment: 1 } } : {}),
+   }})
+   description = JSON.stringify({ changedFields: [
+    ...(changedName ? ["name"] : []), ...(changedPhone ? ["phone"] : []),
+    ...(changedId ? ["cedula"] : []), ...((email || null) !== c.email ? ["email"] : []),
+    ...(address !== c.address ? ["address"] : []),
+   ] })
   }else if(kind==="deal"){
    if(!stages.includes(field("stage"))||!["",...financeStates].includes(field("financeStatus")))return "Estado inválido."
    const f=await tx.customerFile.findFirst({where:{
@@ -59,7 +89,11 @@ export async function saveDesk(id:string,kind:string,data:FormData){
    const lender=data.has("lender")?String(data.get("lender")):f.lender
    if(lender!==f.lender&&!validLenders(lender))return "Elegí al menos una financiera o marcá No aplica."
    const financeStatus=lender===noLender?null:field("financeStatus")||null
-   await tx.customerFile.update({where:{id:f.id,updatedAt:f.updatedAt},data:{commercialStage:field("stage"),lender,financeNote:field("financeNote")||null,financeStatus,motorcycleInterest:field("motorcycleInterest")||null,commercialEditorId:actorUserId}})
+   await tx.customerFile.update({where:{id:f.id,updatedAt:f.updatedAt},data:{
+    commercialStage:field("stage"),lender,financeNote:field("financeNote")||null,financeStatus,
+    motorcycleInterest:field("motorcycleInterest")||null,commercialEditorId:actorUserId,
+    ...(data.has("notes") ? { notes: field("notes") || null } : {}),
+   }})
    description=JSON.stringify({file:f.id,from:f.commercialStage,to:field("stage"),financeChanged:lender!==f.lender})
   }else if(kind==="task"){
    const scheduledAt=new Date(field("when")+"-06:00")
@@ -94,7 +128,7 @@ export async function saveDesk(id:string,kind:string,data:FormData){
  },{isolationLevel:"Serializable"})
  if(!result){
   revalidatePath("/panel/clientes","layout")
-  if(kind==="deal")revalidatePath("/panel/expedientes")
+  if(kind==="deal"||kind==="profile")revalidatePath("/panel/expedientes")
  }
  return result
  }catch{return "No se guardó. Revisa si hubo cambios simultáneos."}

@@ -4,12 +4,14 @@ import { crmFinanceKinds } from "@/server/finance/crm/shared";
 import { previewCrmPosting } from "@/server/finance/crm/service";
 import { MAX_PRINT_LINES, printResponse, type PrintDocument } from "@/server/finance/print/document";
 import { printOperation } from "@/server/finance/print/operations";
+import { printGmMotorcycleProvisional } from "@/server/billing-requests/print";
 
 function escape(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!); }
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const query = new URL(request.url).searchParams;
   const kind = query.get("kind");
+  if (kind === "gm-provisional") return printGmMotorcycleProvisional(request, id);
   if (kind && kind !== "invoice" && kind !== "journal") return printOperation(request, kind, id);
   const auth = await authorizeFinancialFoundation("view"); if (!auth.ok) return Response.json({ error: auth.error }, { status: 403 });
   const db = getPrisma();

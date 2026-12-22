@@ -131,6 +131,23 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
       : session.roleEnum === "GERENTE"
         ? session.branchName
         : "Mis expedientes";
+  const canEditDeal = detail && canOperate && detail.branchCode &&
+    detail.branchCode === detail.customer.branchCode &&
+    (detail.status === "ABIERTO" || detail.status === "EN_PROCESO");
+  const list = canOperate && !callCenter ? (
+    <CustomerFilesDbPanel
+      branches={branches}
+      canChooseSeller={canAssignLeads(session.roleEnum)}
+      catalogModels={catalogModels}
+      customers={customers}
+      dbConfigured={dbConfigured}
+      files={files}
+      leads={leads}
+      scopeLabel={scopeLabel}
+      sellers={sellers}
+      selectedFileId={support?.customerFileId}
+    />
+  ) : null;
 
   return (
     <section className="space-y-6">
@@ -138,19 +155,19 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
         description="Proforma, documentos y seguimiento de crédito del cliente."
         title="Expedientes"
       />
-      {canOperate && !callCenter ? (
-        <CustomerFilesDbPanel
-          branches={branches}
-          canChooseSeller={canAssignLeads(session.roleEnum)}
-          catalogModels={catalogModels}
-          customers={customers}
-          dbConfigured={dbConfigured}
-          files={files}
-          leads={leads}
-          scopeLabel={scopeLabel}
-          sellers={sellers}
-          selectedFileId={support ? support.customerFileId : null}
-        />
+      {!detail && list}
+
+      {detail && canEditDeal ? (
+        <Card className="space-y-2 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-semibold">Editar negociación del expediente</h3>
+              <p className="text-sm text-sb-text-muted">{detail.fileNumber} · {detail.customer.name}</p>
+            </div>
+            {!callCenter && <Link href="/panel/expedientes" className="text-sm font-medium text-sb-accent underline">Volver a expedientes</Link>}
+          </div>
+          <DealForm key={detail.id} customerId={detail.customerId} customerVersion={detail.customer.updatedAt} file={detail} />
+        </Card>
       ) : null}
 
       {detail ? <Card className="space-y-4 p-6">
@@ -169,13 +186,6 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
         </nav> : null}
         <ServiceRating fileId={detail.id} rating={detail.serviceRating} canRate={["ADMIN","GERENTE","CALL_CENTER"].includes(session.roleEnum)}/>
       </Card> : null}
-      {detail && canOperate && detail.branchCode && detail.branchCode === detail.customer.branchCode &&
-        (detail.status === "ABIERTO" || detail.status === "EN_PROCESO") ? (
-          <Card className="space-y-2 p-6">
-            <h3 className="text-lg font-semibold">Editar negociación del expediente</h3>
-            <DealForm customerId={detail.customerId} customerVersion={detail.customer.updatedAt} file={detail} />
-          </Card>
-        ) : null}
       {support ? (
         <ExpedienteSupportPanel
           canReview={canReviewExpedienteDocuments(session.roleEnum)}
@@ -184,6 +194,8 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
           support={support}
         />
       ) : null}
+
+      {detail && list}
 
       {!seller && !callCenter && <LegacyOperationalPanelGate
         dbAvailable={dbConfigured}
