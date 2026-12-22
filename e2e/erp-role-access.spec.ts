@@ -176,8 +176,58 @@ for (const [role, route] of Object.entries(routes)) {
       await expect(page.getByRole("heading", { name: "Panel general", exact: true })).toHaveCount(1);
     }
     if (role === "CALL_CENTER") {
+      const actor = await db.user.findUniqueOrThrow({ where: { email: `${tag}-call_center@test.invalid` } });
+      const colleague = await db.user.create({ data: {
+        name: `${tag}-colega-cc`, email: `${tag}-colega-cc@test.invalid`, role: "CALL_CENTER",
+        passwordHash: actor.passwordHash, branchId, commercialBranches: { connect: { id: branchId } },
+      } });
+      const cases = await Promise.all((["propio", "ajeno", "sin-autor"] as const).map(async (kind, index) => {
+        const author = kind === "propio" ? actor.id : kind === "ajeno" ? colleague.id : null;
+        const phone = `5055800321${index}`;
+        const customer = await db.customer.create({ data: {
+          name: `${tag}-cliente-cc-${kind}`, branchId, phone, phoneNormalized: phone,
+          createdById: author, assignedSellerId: kind === "propio" ? null : actor.id,
+          deskOwnerId: kind === "propio" ? colleague.id : actor.id,
+        } });
+        const lead = await db.lead.create({ data: {
+          trackingCode: `${tag}-lead-cc-${kind}`, name: `${tag}-lead-cc-${kind}`, branchId,
+          phone: `5055800322${index}`, createdById: author,
+          assignedSellerId: kind === "propio" ? colleague.id : actor.id,
+        } });
+        return { lead, customer };
+      }));
+      const [own, foreign, unknown] = cases;
+      const ownFile = await db.customerFile.create({ data: {
+        customerId: own.customer.id, branchId, fileNumber: `${tag}-exp-cc-propio`, createdById: actor.id,
+      } });
+      const foreignFile = await db.customerFile.create({ data: {
+        customerId: own.customer.id, branchId, fileNumber: `${tag}-exp-cc-ajeno`, createdById: colleague.id, sellerId: actor.id,
+      } });
       await page.goto("/panel/dashboard");
       await expect(page).toHaveURL(/\/panel\/clientes\/atencion$/);
+      await expect(page.getByText(own.lead.name, { exact: true })).toBeVisible();
+      await expect(page.getByText(own.customer.name, { exact: true })).toBeVisible();
+      expect(await page.getByRole("button", { name: "Atender en Clientes" }).count()).toBe(1);
+      for (const record of [foreign, unknown]) {
+        await expect(page.getByText(record.lead.name, { exact: true })).toHaveCount(0);
+        await expect(page.getByText(record.customer.name, { exact: true })).toHaveCount(0);
+      }
+      await page.goto(`/panel/clientes/atencion?q=${foreign.lead.name}`);
+      await expect(page.getByRole("button", { name: "Atender en Clientes" })).toHaveCount(0);
+      await page.goto(`/panel/clientes/${foreign.customer.id}`);
+      await expect(page.getByRole("heading", { name: "404", exact: true })).toBeVisible();
+      await page.goto(`/panel/clientes/${own.customer.id}`);
+      await expect(page.getByText(ownFile.fileNumber, { exact: true }).first()).toBeVisible();
+      await expect(page.getByText(foreignFile.fileNumber, { exact: true })).toHaveCount(0);
+      await page.goto(`/panel/expedientes?expediente=${foreignFile.id}`);
+      await expect(page).toHaveURL(/\/panel\/clientes$/);
+
+      await page.goto("/panel/clientes/atencion");
+      await page.getByRole("button", { name: "Atender en Clientes" }).click();
+      await expect(page.getByRole("heading", { name: own.lead.name, exact: true })).toBeVisible();
+      const converted = await db.customer.findFirstOrThrow({ where: { phoneNormalized: own.lead.phone, branchId } });
+      expect(converted.createdById).toBe(actor.id);
+      expect(await db.customerFile.count({ where: { customerId: converted.id, createdById: actor.id } })).toBe(1);
     }
     if (role === "ADMIN" || role === "GERENTE" || role === "LIDER_VENTAS") {
       await page.goto(`/panel/expedientes?expediente=${sellerFileId}`);
@@ -208,8 +258,33 @@ for (const [role, route] of Object.entries(routes)) {
       await page.goto(`/panel/clientes/${customerId}`);
       await expect(page.getByText(`${tag}-expediente-de-otro`, { exact: false })).toHaveCount(0);
       await expect(page.getByText(`${tag}-expediente-sin-vendedor`, { exact: false }).first()).toBeVisible();
+      await expect(page.getByRole("link", { name: "Abrir expediente" }).first())
+        .toHaveAttribute("href", `/panel/expedientes?expediente=${unassignedFileOnOwnCustomerId}`);
+      await expect(page.getByRole("link", { name: "Llamar" })).toHaveAttribute("href", "tel:88889998");
+
+      await page.getByText("Agendar seguimiento", { exact: true }).click();
+      const schedule = page.locator("form").filter({ has: page.getByRole("button", { name: "Agendar", exact: true }) });
+      const when = await schedule.getByLabel("Fecha y hora de Nicaragua").inputValue();
+      expect(when).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+      await schedule.getByLabel("Compromiso", { exact: true }).fill("Confirmar disponibilidad con el cliente");
+      await schedule.getByRole("button", { name: "Agendar", exact: true }).click();
+      const followUp = page.getByRole("listitem").filter({ hasText: "Confirmar disponibilidad con el cliente" });
+      await expect(followUp).toBeVisible();
+      const task = await db.activity.findFirstOrThrow({ where: { customerId, description: "Confirmar disponibilidad con el cliente" } });
+      expect(task.scheduledAt?.toISOString()).toBe(new Date(`${when}-06:00`).toISOString());
+      await followUp.getByText("Registrar resultado", { exact: true }).click();
+      await followUp.getByLabel("Resultado", { exact: true }).fill("Cliente localizado");
+      await followUp.getByRole("button", { name: "Completar seguimiento" }).click();
+      await expect(page.getByText("Sin seguimientos pendientes.", { exact: true })).toBeVisible();
+      expect(await db.activity.findUnique({ where: { id: task.id } })).toMatchObject({ status: "COMPLETADA", result: "Cliente localizado" });
+
+      const desktop = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
       await page.getByText("Editar datos del cliente", { exact: true }).click();
       const profile = page.locator("form").filter({ has: page.getByRole("button", { name: "Guardar perfil" }) });
+      await expect(profile.getByLabel("Teléfono", { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      if (desktop) await page.setViewportSize(desktop);
       await profile.getByLabel("Teléfono", { exact: true }).fill("+505 8888-9997");
       await profile.getByRole("button", { name: "Guardar perfil" }).click();
       await expect(profile.getByRole("status")).toHaveText("El teléfono requiere revisión antes de guardarlo.");

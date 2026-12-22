@@ -12,7 +12,7 @@ export async function initialFile(tx:Prisma.TransactionClient, customer:Customer
  if(fresh.archivedAt || fresh.updatedAt.getTime()!==customer.updatedAt.getTime()) throw Error("STALE_CUSTOMER")
  if(await tx.customerFile.findFirst({where:{customerId},select:{id:true}}))return null
  const {motorcycleInterest,lender,financeNote,notes}=cleanExtras(input)
- const file=await tx.customerFile.create({data:{customerId,branchId,sellerId,leadId,
+ const file=await tx.customerFile.create({data:{customerId,branchId,sellerId,leadId,createdById:backfill?null:actorUserId,
    initialFor:customerId,fileNumber:generateCrmCode("EXP"),motorcycleInterest,lender,financeNote,notes,
    financeStatus:lender!==noLender&&(lender||financeNote)?"Por contactar":null,commercialEditorId:actorUserId}})
  if(!backfill)await tx.activity.create({data:{customerId,branchId,customerFileId:file.id,

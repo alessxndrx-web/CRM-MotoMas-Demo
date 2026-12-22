@@ -1,6 +1,14 @@
 # MotoMas — Roles y permisos
 
-# Regla vigente CRM-CC1 (14 de octubre de 2026)
+# Regla vigente de registros de Call Center
+
+Vendedor Call Center consulta los leads, clientes y expedientes que registró
+personalmente en la sucursal comercial seleccionada. El autor se conserva
+cuando cambia la asignación comercial. Los registros históricos sin autoría
+verificable quedan disponibles para revisión del equipo supervisor según su
+alcance. Esta regla también se aplica a las fichas abiertas por enlace directo.
+
+## Contexto de CRM-CC1 (14 de octubre de 2026)
 
 Se añade **Vendedor Call Center** con alcance comercial de todas las sucursales.
 El registro y control de motos corresponde a **Líder de Ventas, Gerente y

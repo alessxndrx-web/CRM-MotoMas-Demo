@@ -10,7 +10,6 @@ import {
   ClipboardList,
   CreditCard,
   FolderOpen,
-  FolderPlus,
   Plus,
   UserPlus,
 } from "lucide-react";
@@ -25,10 +24,8 @@ import { Notice } from "@/components/ui/feedback";
 import { Field } from "@/components/ui/form-section";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import {
-  createExpedienteAction,
-  updateCustomerBranchAction,
-} from "@/server/crm/actions";
+import { NewCustomerFileButton } from "@/features/operations/modules/customers-db/desk-form";
+import { updateCustomerBranchAction } from "@/server/crm/actions";
 import {
   activityTypeLabels,
   activityTypeValues,
@@ -98,7 +95,6 @@ export function CustomerDetailPanel({
   const [concepto, setConcepto] = useState("");
 
   const { customer } = detail;
-  const openExpediente = detail.expedientes[0] ?? null;
 
   function run(action: () => Promise<{ ok: boolean; error?: string }>, done: string) {
     setError("");
@@ -119,22 +115,8 @@ export function CustomerDetailPanel({
       {error ? <Notice tone="danger">{error}</Notice> : null}
       {message ? <Notice tone="success">{message}</Notice> : null}
 
-      {/* --- Quién es y quién lo atiende --- */}
       <Card className="p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="text-xl font-semibold text-slate-900">{customer.name}</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {customer.phone}
-              {customer.email ? ` · ${customer.email}` : ""}
-            </p>
-          </div>
-          <Badge tone={customer.assignedSellerName ? "blue" : "orange"}>
-            {customer.assignedSellerName
-              ? `Atiende ${customer.assignedSellerName}`
-              : "Sin vendedor asignado"}
-          </Badge>
-        </div>
+        <h2 className="text-base font-semibold text-sb-text">Datos administrativos</h2>
 
         <DetailList
           className="mt-5"
@@ -224,7 +206,7 @@ export function CustomerDetailPanel({
 
       {/* --- Registrar seguimiento --- */}
       <Card className="p-6">
-        <SectionTitle icon={ClipboardList}>Seguimiento</SectionTitle>
+        <SectionTitle icon={ClipboardList}>Actividad del cliente</SectionTitle>
 
         <div className="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
           <Field label="Tipo">
@@ -322,26 +304,12 @@ export function CustomerDetailPanel({
       <Card className="p-6">
         <SectionTitle
           action={
-            canCreateExpediente && !openExpediente ? (
-              <Button
-                disabled={pending}
-                onClick={() =>
-                  run(
-                    () =>
-                      createExpedienteAction({
-                        customerId: customer.id,
-                        branchCode: customer.branchCode ?? "",
-                        motoInteres: detail.originLead?.motorcycleInterest ?? null,
-                      }),
-                    "Expediente creado.",
-                  )
-                }
-                size="sm"
-                variant="secondary"
-              >
-                <FolderPlus aria-hidden className="h-4 w-4" />
-                Crear expediente
-              </Button>
+            canCreateExpediente && !detail.expedientes.length ? (
+              <NewCustomerFileButton
+                customerId={customer.id}
+                branchCode={customer.branchCode ?? ""}
+                motorcycleInterest={detail.originLead?.motorcycleInterest ?? null}
+              />
             ) : null
           }
           icon={FolderOpen}

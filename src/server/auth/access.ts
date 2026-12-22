@@ -131,16 +131,16 @@ export function canAssignCustomers(role: UserRoleEnum): boolean {
 
 /**
  * Three-level CRM visibility scope resolved from the session:
- * - `global`   → Admin and Call Center see all branches.
+ * - `global`   → Admin sees all branches.
  * - `branch`   → Manager sees only their branch.
- * - `personal` → Seller sees only assigned/personal records.
+ * - `personal` → Seller sees their portfolio. Call Center sees records they created in the selected branch.
  *
  * `branchCode` is a branch code (slug), never the internal "all" sentinel.
  */
 export type CrmScope =
   | { level: "global" }
   | { level: "branch"; branchCode: string }
-  | { level: "personal"; userId: string; branchCode: string | null };
+  | { level: "personal"; userId: string; branchCode: string | null; createdOnly?: true };
 
 export function getCrmScopeForUser(
   role: UserRoleEnum,
@@ -148,7 +148,7 @@ export function getCrmScopeForUser(
   userId: string,
 ): CrmScope {
   if (role === "ADMIN") return { level: "global" };
-  if(role==="CALL_CENTER")return {level:"branch",branchCode:branchCode??""};
+  if (role === "CALL_CENTER") return { level: "personal", userId, branchCode, createdOnly: true };
   // Patch CRM—QA1. El Lider de ventas supervisa a su equipo, y no se puede
   // supervisar lo que no se ve: su alcance es la sucursal, igual que el del
   // Gerente. Sin branchCode cae a personal, que es fallar cerrado.

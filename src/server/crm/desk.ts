@@ -9,7 +9,7 @@ import {customerScopeFilter} from "@/server/crm/queries"
 import {formatId,validId,financeStates,stages} from "@/server/crm/commercial"
 import { normalizeCedula, normalizePhone, phoneMatchKeys, sanitizeText } from "@/server/crm/shared"
 import {lockIdentity} from "@/server/crm/identity"
-import {personalFile} from "@/server/crm/scope"
+import { personalActivity, personalFile } from "@/server/crm/scope";
 
 export async function switchBranch(data:FormData){
  const s=await getCurrentUserSession()
@@ -82,7 +82,7 @@ export async function saveDesk(id:string,kind:string,data:FormData){
   }else if(kind==="deal"){
    if(!stages.includes(field("stage"))||!["",...financeStates].includes(field("financeStatus")))return "Estado inválido."
    const f=await tx.customerFile.findFirst({where:{
-    ...(s.roleEnum==="VENDEDOR"&&crmScope.level==="personal"?personalFile(crmScope):{}),
+    ...(crmScope.level==="personal"?personalFile(crmScope):{}),
     id:field("file"),customerId:id,branchId:c.branchId,status:{in:["ABIERTO","EN_PROCESO"]},
    }})
    if(!f||field("fileVersion")!==f.updatedAt.toISOString())return "Expediente actualizado o cerrado."
@@ -107,7 +107,10 @@ export async function saveDesk(id:string,kind:string,data:FormData){
    await tx.activity.create({data:task})
   }else if(kind==="finish"){
    if(!field("result"))return "Indica el resultado."
-   const task=await tx.activity.findFirst({where:{id:field("task"),customerId:id,branchId:c.branchId,status:"PENDIENTE",type:"SEGUIMIENTO",...supervisor?{}:{userId:actorUserId}}})
+   const task=await tx.activity.findFirst({where:{
+    ...(crmScope.level === "personal" && crmScope.createdOnly ? personalActivity(crmScope) : {}),
+    id:field("task"),customerId:id,branchId:c.branchId,status:"PENDIENTE",type:"SEGUIMIENTO",...supervisor?{}:{userId:actorUserId},
+   }})
    if(!task||task.updatedAt.toISOString()!==field("taskVersion"))return "El seguimiento cambió o ya se completó."
    await tx.activity.update({where:{id:task.id,updatedAt:task.updatedAt},data:{status:"COMPLETADA",completedAt:new Date(),result:field("result")}})
    description=task.id

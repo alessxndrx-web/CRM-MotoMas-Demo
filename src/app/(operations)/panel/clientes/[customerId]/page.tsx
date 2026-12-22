@@ -1,13 +1,16 @@
-import {Desk} from "@/features/operations/modules/customers-db/desk"
+import { Phone } from "lucide-react";
 import { notFound } from "next/navigation";
 
+import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CustomerDetailPanel } from "@/features/operations/modules/customers-db/customer-detail-panel";
+import { Desk } from "@/features/operations/modules/customers-db/desk";
 import { MotorcycleBillingForm } from "@/features/operations/modules/customers-db/motorcycle-billing-form";
 import { getCustomerBilling } from "@/server/billing-requests/queries";
 import {
   canChangeCustomerBranch,
   canManagePaymentRequests,
+  canManageSales,
   canOperateCrm,
   canOperateExpedientes,
   getCrmScopeForUser,
@@ -17,7 +20,6 @@ import { requireAuth } from "@/server/auth/context";
 import { listActiveBranches } from "@/server/branches/queries";
 import { getCustomerDetail } from "@/server/crm/queries";
 import { isDatabaseConfigured } from "@/server/db/prisma";
-import { canManageSales } from "@/server/auth/access";
 
 export const dynamic = "force-dynamic";
 
@@ -71,30 +73,54 @@ export default async function CustomerDetailPage({
     canChangeBranch ? listActiveBranches() : [],
     process.env.ENABLE_MOTORCYCLE_BILLING_REQUESTS === "true" ? getCustomerBilling(session, customerId) : null,
   ]);
+  const { customer } = detail;
+  const phone = customer.phone.replace(/[^+\d]/g, "");
+  const now = new Date();
+  const canCreateExpediente = canOperateExpedientes(session.roleEnum);
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4">
       <PageHeader
         breadcrumbs={[
           { label: "Clientes", href: "/panel/clientes" },
-          { label: detail.customer.name },
+          { label: customer.name },
         ]}
-        description="Todo lo que este cliente tiene abierto, y qué toca hacer a continuación."
-        title={detail.customer.name}
+        description={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>{customer.phone}</span>
+          <span>{customer.branchName}</span>
+          <span>{customer.assignedSellerName ? `Atiende ${customer.assignedSellerName}` : "Sin vendedor asignado"}</span>
+        </span>}
+        title={<span className="break-words">{customer.name}</span>}
+        actions={phone && <a href={`tel:${phone}`} className={buttonVariants({ variant: "secondary", size: "sm" })}>
+          <Phone aria-hidden className="size-4" /> Llamar
+        </a>}
+      />
+      <Desk
+        id={customerId}
+        line={(await searchParams).line}
+        now={now}
+        newFile={canCreateExpediente && !detail.expedientes.length ? {
+          branchCode: customer.branchCode ?? "",
+          motorcycleInterest: detail.originLead?.motorcycleInterest ?? null,
+        } : undefined}
       />
       {billing && <MotorcycleBillingForm data={billing} />}
-      <Desk id={customerId} line={(await searchParams).line}/>
-      <CustomerDetailPanel
-        branches={branches}
-        canChangeBranch={canChangeBranch}
-        canCreateExpediente={canOperateExpedientes(session.roleEnum)}
-        canRequestPayment={canManagePaymentRequests(session.roleEnum)}
-        canViewSaleDetails={canManageSales(session.roleEnum)}
-        detail={detail}
-        // `now` se resuelve en el servidor para que «vencida» no cambie entre el
-        // render del servidor y la hidratación.
-        nowIso={new Date().toISOString()}
-      />
+      <details className="rounded-xl border border-sb-border bg-sb-surface px-4 py-3 shadow-sm sm:px-5">
+        <summary className="sb-focus cursor-pointer rounded-lg py-1 font-semibold text-sb-text">
+          Actividad, operaciones e historial
+        </summary>
+        <div className="pt-4">
+          <CustomerDetailPanel
+            branches={branches}
+            canChangeBranch={canChangeBranch}
+            canCreateExpediente={canCreateExpediente}
+            canRequestPayment={canManagePaymentRequests(session.roleEnum)}
+            canViewSaleDetails={canManageSales(session.roleEnum)}
+            detail={detail}
+            nowIso={now.toISOString()}
+          />
+        </div>
+      </details>
     </section>
   );
 }

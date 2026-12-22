@@ -1,7 +1,7 @@
 "use server";
 
 import { getCurrentUserSession } from "@/server/auth/context";
-import {personalActivity,personalCustomer} from "@/server/crm/scope"
+import { personalActivity, personalCustomer, personalLead } from "@/server/crm/scope";
 import type {Prisma} from "@prisma/client"
 import { canOperateActivities,getCrmScopeForUser } from "@/server/auth/access";
 import { getPrisma, isDatabaseConfigured } from "@/server/db/prisma";
@@ -50,14 +50,15 @@ export async function getMyNotificationsAction(): Promise<MyNotificationsResult>
 
   const prisma = getPrisma();
   const scope=getCrmScopeForUser(session.roleEnum,session.branchId,session.uid)
+  const author=scope.level==="personal"&&scope.createdOnly?scope.userId:undefined
   const branch={branch:{code:session.branchId}}
   const visible:Prisma.UserNotificationWhereInput=scope.level==="global"?{}:{
    AND:[
     {OR:[{customerId:null},{customer:{is:scope.level==="personal"?personalCustomer(scope):branch}},
-      {kind:"ACTIVIDAD_ASIGNADA",customer:{is:{...branch,activities:{some:{...branch,userId:session.uid,status:"PENDIENTE"}}}}}]},
-    {OR:[{leadId:null},{lead:{is:{...branch,...scope.level==="personal"?{assignedSellerId:session.uid}:{}}}}]},
-    {OR:[{reservationId:null},{reservation:{is:branch}}]},
-    {OR:[{paymentRequestId:null},{paymentRequest:{is:branch}}]}
+      ...(author?[]:[{kind:"ACTIVIDAD_ASIGNADA" as const,customer:{is:{...branch,activities:{some:{...branch,userId:session.uid,status:"PENDIENTE" as const}}}}}])]},
+    {OR:[{leadId:null},{lead:{is:scope.level==="personal"&&scope.createdOnly?personalLead(scope):{...branch,...scope.level==="personal"?{assignedSellerId:session.uid}:{}}}}]},
+    {OR:[{reservationId:null},{reservation:{is:{...branch,sellerId:author}}}]},
+    {OR:[{paymentRequestId:null},{paymentRequest:{is:{...branch,createdById:author}}}]}
    ]
   }
   const dueWhere = {

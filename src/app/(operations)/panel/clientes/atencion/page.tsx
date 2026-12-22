@@ -8,6 +8,7 @@ import { WhatsAppIntakeForm } from "@/features/operations/modules/customers-db/w
 import { requireAuth } from "@/server/auth/context";
 import { canOperateCrm, getCrmScopeForUser } from "@/server/auth/access";
 import { customerScopeFilter, leadListWhere } from "@/server/crm/queries";
+import { authoredLeadMessages, personalActivity } from "@/server/crm/scope";
 import { switchBranch } from "@/server/crm/desk";
 import { getPrisma } from "@/server/db/prisma";
 import { whatsappIntakeEnabled } from "@/server/crm/whatsapp-intake/model";
@@ -47,7 +48,7 @@ export default async function Page({
           select: { name: true, code: true },
         })
       : [];
-  if (!filter)
+  if (!filter || (cc && !branches.some(({ code }) => code === s.branchId)))
     return (
       <p>
         Sin sede habilitada. Administración debe conceder acceso en Equipo y
@@ -91,6 +92,8 @@ export default async function Page({
     : [];
   const operator = operators.find((u) => u.id === params.operator);
   const leadScope = await leadListWhere(scope, { q });
+  const callCenterActivity = scope.level === "personal" && scope.createdOnly ? personalActivity(scope) : {};
+  const customerMessages = { AND: [lineFilter, authoredLeadMessages(scope)] };
   const now = new Date();
   const midnight = new Date(now.getTime() - 6 * 3600000);
   midnight.setUTCHours(6, 0, 0, 0);
@@ -100,6 +103,7 @@ export default async function Page({
       supervisor ? attentionStats(line?.id) : null,
       db.activity.count({
         where: {
+          ...callCenterActivity,
           userId: s.uid,
           status: "PENDIENTE",
           scheduledAt: { gte: midnight, lt: end },
@@ -111,7 +115,7 @@ export default async function Page({
           AND: [
             filter,
             ...(operator ? [{ deskOwnerId: operator.id }] : []),
-            ...(line ? [{ whatsappMessages: { some: lineFilter } }] : []),
+            ...(line ? [{ whatsappMessages: { some: customerMessages } }] : []),
             {
               archivedAt: null,
               OR: [
@@ -123,7 +127,7 @@ export default async function Page({
                 : tab === "Libres"
                   ? { deskOwnerId: null }
                   : tab === "Seguimiento"
-                    ? { activities: { some: { status: "PENDIENTE" } } }
+                  ? { activities: { some: { ...callCenterActivity, status: "PENDIENTE" } } }
                     : tab === "Alta"
                       ? { deskPriority: "ALTA" }
                       : {}),
@@ -142,7 +146,7 @@ export default async function Page({
           deskClosed: true,
           whatsappMessages: {
             where: {
-              ...lineFilter,
+              ...customerMessages,
               OR: [
                 { direction: "ENTRANTE" },
                 { origin: { in: ["CRM", "APP"] } },
@@ -158,7 +162,7 @@ export default async function Page({
             },
           },
           activities: {
-            where: { status: "PENDIENTE" },
+            where: { ...callCenterActivity, status: "PENDIENTE" },
             orderBy: { scheduledAt: "asc" },
             take: 1,
             select: { scheduledAt: true },
@@ -208,6 +212,7 @@ export default async function Page({
           userId: s.uid,
           status: "PENDIENTE",
           scheduledAt: { lt: now },
+          ...callCenterActivity,
           customer: { is: { AND: [filter, { archivedAt: null }] } },
         },
       }),
@@ -350,7 +355,7 @@ export default async function Page({
       </form>
       {contacts.length > 0 && (
         <details open className="rounded-xl border border-sb-border bg-sb-surface px-4 py-3 shadow-sm">
-          <summary className="cursor-pointer font-semibold">Solicitudes pendientes · {contacts.length}</summary>
+          <summary className="cursor-pointer font-semibold">{cc ? "Mis solicitudes pendientes" : "Solicitudes pendientes"} · {contacts.length}</summary>
           {contacts.map((l) => (
             <div
               key={l.id}

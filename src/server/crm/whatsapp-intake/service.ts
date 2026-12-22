@@ -126,6 +126,7 @@ export async function saveIntake(
     kind = input.kind;
     if (kind === "customer") {
       const created = await tx.customer.create({ data: {
+        createdById: session.uid,
         name: fields.name, email: fields.email, address: fields.address,
         phone: anchor.phone, phoneNormalized: anchor.phone, branchId,
         assignedSellerId: owner.id, assignedById: session.uid, assignedAt: new Date(), deskOwnerId: owner.id,

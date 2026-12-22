@@ -82,14 +82,15 @@ function generateCode(prefix: string): string {
   return `${prefix}-${date}-${suffix}`;
 }
 
-async function sellerCanUseCustomer(
+async function canUsePortfolioCustomer(
   db: Prisma.TransactionClient,
+  role: "VENDEDOR" | "CALL_CENTER",
   userId: string,
   branchCode: string | null,
   customerId: string,
   customerFileId: string | null,
 ): Promise<boolean> {
-  const scope = getCrmScopeForUser("VENDEDOR", branchCode, userId);
+  const scope = getCrmScopeForUser(role, branchCode, userId);
   if (scope.level !== "personal") return false;
   const customer = await db.customer.findFirst({
     where: { id: customerId, ...personalCustomer(scope) },
@@ -148,8 +149,8 @@ export async function createReservation(input: {
     }
 
     if (
-      session.roleEnum === "VENDEDOR" &&
-      !(await sellerCanUseCustomer(prisma, session.uid, actorBranch, input.customerId, fileId))
+      (session.roleEnum === "VENDEDOR" || session.roleEnum === "CALL_CENTER") &&
+      !(await canUsePortfolioCustomer(prisma, session.roleEnum, session.uid, actorBranch, input.customerId, fileId))
     ) {
       return { ok: false, error: "Solo puedes reservar para tus clientes y expedientes." };
     }
@@ -195,8 +196,8 @@ export async function createReservation(input: {
     // RESERVA se escribe cuando el pago se acredita.
     const created = await prisma.$transaction(async (tx) => {
       if (
-        session.roleEnum === "VENDEDOR" &&
-        !(await sellerCanUseCustomer(tx, session.uid, actorBranch, input.customerId, fileId))
+        (session.roleEnum === "VENDEDOR" || session.roleEnum === "CALL_CENTER") &&
+        !(await canUsePortfolioCustomer(tx, session.roleEnum, session.uid, actorBranch, input.customerId, fileId))
       ) {
         return { ok: false as const, error: "Solo puedes reservar para tus clientes y expedientes." };
       }
@@ -918,7 +919,7 @@ export async function createSale(input: {
 
     if (
       session.roleEnum === "VENDEDOR" &&
-      !(await sellerCanUseCustomer(prisma, session.uid, actorBranch, input.customerId, fileId))
+      !(await canUsePortfolioCustomer(prisma, session.roleEnum, session.uid, actorBranch, input.customerId, fileId))
     ) {
       return {
         ok: false,

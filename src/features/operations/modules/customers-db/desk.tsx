@@ -1,26 +1,46 @@
+import type { Activity, CustomerFile } from "@prisma/client";
+import { ArrowUpRight, CalendarPlus, ChevronDown, FolderOpen, Mail, MapPin, MessageCircle, Pencil } from "lucide-react";
 import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { branchLines } from "@/server/whatsapp/lines";
 import { requireAuth } from "@/server/auth/context";
 import { getPrisma } from "@/server/db/prisma";
 import { canOperateCrm, getCrmScopeForUser } from "@/server/auth/access";
 import { customerScopeFilter } from "@/server/crm/queries";
 import { DealForm } from "@/features/operations/modules/customers-db/deal-form";
-import { personalActivity, personalFile } from "@/server/crm/scope";
+import { authoredLeadMessages, personalActivity, personalFile } from "@/server/crm/scope";
 import {
   checkWhatsAppCredentials,
   canFetchMedia,
 } from "@/server/whatsapp/client";
 import { WHATSAPP_APPROVED_TEMPLATES } from "@/server/whatsapp/shared";
-import { DeskForm } from "@/features/operations/modules/customers-db/desk-form";
+import { DeskForm, NewCustomerFileButton } from "@/features/operations/modules/customers-db/desk-form";
 import { WhatsAppIntakeForm } from "@/features/operations/modules/customers-db/whatsapp-intake-form";
 import { whatsappIntakeEnabled } from "@/server/crm/whatsapp-intake/model";
 import { canUseWhatsAppIntake } from "@/server/crm/whatsapp-intake/service";
 
 const date = (d: Date) =>
-  d.toLocaleString("es-NI", { timeZone: "America/Managua" });
+  d.toLocaleString("es-NI", { timeZone: "America/Managua", dateStyle: "medium", timeStyle: "short" });
 const options = (items: string[]) =>
   items.map((x) => <option key={x}>{x}</option>);
-export async function Desk({ id, line }: { id: string; line?: string }) {
+const card = "min-w-0 rounded-xl border border-sb-border bg-sb-surface p-4 shadow-sm sm:p-5";
+const disclosure = "sb-focus inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-2 text-sm font-semibold text-sb-accent hover:underline [&::-webkit-details-marker]:hidden";
+
+function suggestedFollowUp(now: Date) {
+  const nextHour = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000 + 3_600_000);
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Managua", dateStyle: "short", timeStyle: "short", hourCycle: "h23",
+  }).format(nextHour).replace(" ", "T");
+}
+
+export async function Desk({ id, line, now, newFile }: {
+  id: string;
+  line?: string;
+  now: Date;
+  newFile?: { branchCode: string; motorcycleInterest: string | null };
+}) {
   const s = await requireAuth();
   if (!canOperateCrm(s.roleEnum)) return null;
   const crmScope = getCrmScopeForUser(s.roleEnum, s.branchId, s.uid);
@@ -53,7 +73,7 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
       },
       customerFiles: {
         where: {
-          ...(s.roleEnum === "VENDEDOR" && crmScope.level === "personal" ? personalFile(crmScope) : {}),
+          ...(crmScope.level === "personal" ? personalFile(crmScope) : {}),
           branchId: location.branchId,
           status: { in: ["ABIERTO", "EN_PROCESO"] },
         },
@@ -62,7 +82,7 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
       },
       whatsappMessages: {
         where: selected
-          ? { businessNumberId: selected.id }
+          ? { businessNumberId: selected.id, ...authoredLeadMessages(crmScope) }
           : { id: { in: [] } },
         orderBy: { createdAt: "desc" },
         take: 60,
@@ -124,9 +144,18 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
         targetId: id,
       },
     });
-  const props = { id, version: c.updatedAt.toISOString() };
+  const form = { id, version: c.updatedAt.toISOString() };
   const own = c.deskOwnerId === s.uid;
   const names = new Map(team.map((u) => [u.id, u.name]));
+  const files = c.customerFiles;
+  const currentFile = files[0];
+  const followUps = c.activities.slice(0, 3);
+  const remainingFollowUps = c.activities.slice(3);
+  const canSend = selected && !checkWhatsAppCredentials(selected.id);
+  const canManageConversation = sup || own || !c.deskOwnerId;
+  const chatState = c.deskClosed
+    ? "Finalizada"
+    : names.get(c.deskOwnerId ?? "") ?? (c.deskOwnerId ? "Asignada" : "Libre");
   const priority = (
     <label>
       Prioridad
@@ -135,247 +164,328 @@ export async function Desk({ id, line }: { id: string; line?: string }) {
       </select>
     </label>
   );
+
   return (
-    <div className="grid items-start gap-5 text-sm xl:grid-cols-2">
-      <div className="grid min-w-0 gap-3 rounded-xl border border-sb-border bg-sb-surface p-5 shadow-sm [&_summary]:cursor-pointer [&_summary]:rounded-lg [&_summary]:bg-sb-surface-muted [&_summary]:px-3 [&_summary]:py-2.5 [&_summary]:font-semibold">
-        <h2 className="border-b border-sb-border pb-3 text-lg font-semibold tracking-tight">Atención comercial</h2>
-        <details>
-          <summary>{s.roleEnum === "VENDEDOR" ? "Editar datos del cliente" : "Contacto e identificación"}</summary>
-          <DeskForm {...props} kind="profile" label="Guardar perfil">
-            {s.roleEnum === "VENDEDOR" && <>
-              <label>
-                Nombre completo
-                <input name="name" autoComplete="name" defaultValue={c.name} maxLength={160} required />
-              </label>
-              <label>
-                Teléfono
-                <input name="phone" type="tel" autoComplete="tel" defaultValue={c.phone} maxLength={30} required />
-              </label>
-            </>}
-            {c.foreignId ? (
-              <p>Documento extranjero registrado</p>
-            ) : (
-              <label>
-                Cédula
-                <input
-                  name="cedula"
-                  placeholder="XXX-XXXXXX-XXXXL"
-                  defaultValue={c.cedula ?? ""}
-                  readOnly={!!c.cedula}
-                />
-              </label>
-            )}
-            <label>
-              Correo
-              <input name="email" type="email" defaultValue={c.email ?? ""} />
-            </label>
-            <label>
-              Dirección
-              <input name="address" defaultValue={c.address ?? ""} />
-            </label>
-          </DeskForm>
-        </details>
-        {c.customerFiles
-          .filter((f) => f.branchId === c.branchId)
-          .map((f) => (
-            <details key={f.id}>
-              <summary>
-                {f.fileNumber} · {f.commercialStage} ·{" "}
-                {f.lender || "Financiamiento sin indicar"}
+    <div className="grid items-start gap-4 text-sm text-sb-text xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-4">
+        <section className={card}>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <FolderOpen aria-hidden className="size-5 text-sb-accent" /> Atención comercial
+          </h2>
+          {currentFile ? (
+            <div className="mt-3 space-y-2">
+              <CaseSummary file={currentFile} form={form} editor={names.get(currentFile.commercialEditorId ?? "")} />
+              {files.length > 1 && (
+                <details className="group border-t border-sb-border pt-1">
+                  <summary className={disclosure}>
+                    Otros expedientes activos ({files.length - 1})
+                    <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-1 divide-y divide-sb-border">
+                    {files.slice(1).map((file) => (
+                      <CaseSummary key={file.id} file={file} form={form} editor={names.get(file.commercialEditorId ?? "")} />
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
+          ) : (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sb-text-muted">Sin expediente activo en esta sucursal.</p>
+              {newFile && <NewCustomerFileButton customerId={id} {...newFile} />}
+            </div>
+          )}
+        </section>
+        <section className={card}>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <CalendarPlus aria-hidden className="size-5 text-sb-accent" /> Seguimientos pendientes
+          </h2>
+          {followUps.length > 0 ? (
+            <ul className="mt-2 divide-y divide-sb-border">
+              {followUps.map((task) => <FollowUp key={task.id} task={task} form={form} now={now} />)}
+            </ul>
+          ) : <p className="my-3 text-sb-text-muted">Sin seguimientos pendientes.</p>}
+          {remainingFollowUps.length > 0 && (
+            <details className="group border-t border-sb-border">
+              <summary className={disclosure}>
+                Más seguimientos ({remainingFollowUps.length})
+                <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
               </summary>
-              <p>
-                {date(f.updatedAt)} ·{" "}
-                {names.get(f.commercialEditorId ?? "") ?? "Equipo comercial"}
-              </p>
-              <DealForm customerId={id} customerVersion={props.version} file={{ ...f, updatedAt: f.updatedAt.toISOString() }} />
+              <ul className="divide-y divide-sb-border">
+                {remainingFollowUps.map((task) => <FollowUp key={task.id} task={task} form={form} now={now} />)}
+              </ul>
             </details>
-          ))}
-        {c.activities.map((a) => (
-          <details key={a.id}>
-            <summary>
-              {a.scheduledAt ? date(a.scheduledAt) : "Sin fecha"} ·{" "}
-              {a.description || "Seguimiento"}
+          )}
+          <details className="group rounded-lg border border-sb-border bg-sb-surface-muted px-3 py-1">
+            <summary className={disclosure}>
+              <CalendarPlus aria-hidden className="size-4" /> Agendar seguimiento
             </summary>
-            <DeskForm {...props} kind="finish" label="Completar seguimiento">
-              <input name="task" type="hidden" value={a.id} />
-              <input
-                type="hidden"
-                name="taskVersion"
-                value={a.updatedAt.toISOString()}
-              />
+            <DeskForm {...form} kind="task" label="Agendar" fieldsClassName="sm:grid-cols-2">
+              <label className="font-medium">
+                Compromiso
+                <input name="text" placeholder="Ej. Confirmar disponibilidad" required maxLength={1000} />
+              </label>
+              <label className="font-medium">
+                Fecha y hora de Nicaragua
+                <input name="when" type="datetime-local" defaultValue={suggestedFollowUp(now)} required />
+              </label>
+              <details className="sm:col-span-2">
+                <summary className="sb-focus cursor-pointer rounded-md text-sb-text-muted">
+                  Responsable y prioridad
+                </summary>
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  <label>
+                    Responsable
+                    <select name="owner" defaultValue="me">
+                      <option value="me">Yo</option>
+                      {c.assignedSellerId && c.assignedSellerId !== s.uid && <option value="seller">Vendedor asignado</option>}
+                    </select>
+                  </label>
+                  {priority}
+                </div>
+              </details>
+            </DeskForm>
+          </details>
+        </section>
+      </div>
+
+      <div className="grid min-w-0 gap-4">
+        <section className={card}>
+          <h2 className="text-base font-semibold">Contacto</h2>
+          {(c.email || c.address) && <div className="mt-2 grid gap-1.5 text-sb-text-secondary">
+            {c.email && <a className="sb-focus flex min-w-0 items-center gap-2 rounded-md hover:underline" href={`mailto:${c.email}`}>
+              <Mail aria-hidden className="size-4 shrink-0 text-sb-text-muted" />
+              <span className="break-all">{c.email}</span>
+            </a>}
+            {c.address && <p className="flex items-start gap-2 break-words">
+              <MapPin aria-hidden className="mt-0.5 size-4 shrink-0 text-sb-text-muted" /> <span className="min-w-0">{c.address}</span>
+            </p>}
+          </div>}
+          <details className="mt-1">
+            <summary className={disclosure}><Pencil aria-hidden className="size-4" /> Editar datos del cliente</summary>
+            <DeskForm {...form} kind="profile" label="Guardar perfil" fieldsClassName="sm:grid-cols-2">
+              {s.roleEnum === "VENDEDOR" && <>
+                <label>
+                  Nombre completo
+                  <input name="name" autoComplete="name" defaultValue={c.name} maxLength={160} required />
+                </label>
+                <label>
+                  Teléfono
+                  <input name="phone" type="tel" autoComplete="tel" defaultValue={c.phone} maxLength={30} required />
+                </label>
+              </>}
+              {c.foreignId ? <p>Documento extranjero registrado</p> : (
+                <label>
+                  Cédula
+                  <input name="cedula" placeholder="XXX-XXXXXX-XXXXL" defaultValue={c.cedula ?? ""} readOnly={!!c.cedula} />
+                </label>
+              )}
               <label>
-                Resultado
-                <textarea required name="result" />
+                Correo
+                <input name="email" type="email" autoComplete="email" defaultValue={c.email ?? ""} />
+              </label>
+              <label className="sm:col-span-2">
+                Dirección
+                <input name="address" autoComplete="street-address" defaultValue={c.address ?? ""} />
               </label>
             </DeskForm>
           </details>
-        ))}
-        <details>
-          <summary>Programar seguimiento</summary>
-          <DeskForm {...props} kind="task" label="Agendar">
-            <label>
-              Fecha y hora de Nicaragua
-              <input name="when" type="datetime-local" required />
-            </label>
-            <label>
-              Responsable
-              <select name="owner">
-                <option value="me">Yo</option>
-                {c.assignedSellerId && (
-                  <option value="seller">Vendedor asignado</option>
-                )}
-              </select>
-            </label>
-            {priority}
-            <label>
-              Compromiso
-              <input name="text" required />
-            </label>
-          </DeskForm>
-        </details>
-        <details>
-          <summary>Historial comercial</summary>
-          {history.map((h) => (
-            <p key={h.id}>
-              {date(h.createdAt)} · {h.actor?.name ?? "Sistema"} · {h.action}
-            </p>
-          ))}
-        </details>
-      </div>
-      <section id="chat" className="min-w-0 space-y-3 rounded-xl border border-sb-border bg-sb-surface p-5 shadow-sm">
-        <h2 className="border-b border-sb-border pb-3 text-lg font-semibold tracking-tight">
-          WhatsApp Business ·{" "}
-          {c.deskClosed
-            ? "Finalizada"
-            : (names.get(c.deskOwnerId ?? "") ??
-              (c.deskOwnerId ? "Asignada" : "Libre"))}
-        </h2>
-        <nav aria-label="Línea empresarial" className="flex flex-wrap gap-2">
-          {lines.map((l) => (
-            <Link
-              key={l.id}
-              href={"?line=" + l.id + "#chat"}
-              aria-current={l.id === selected?.id ? "page" : undefined}
-              className="rounded border px-3 py-2 aria-[current=page]:font-bold"
+        </section>
+
+        <section id="chat" className={cn(card, "scroll-mt-24 space-y-3")}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <MessageCircle aria-hidden className="size-5 text-sb-accent" /> WhatsApp Business
+            </h2>
+            <Badge tone={own && !c.deskClosed ? "blue" : "slate"}>{chatState}</Badge>
+          </div>
+          {lines.length > 1 && (
+            <nav aria-label="Línea empresarial" className="flex flex-wrap gap-2">
+              {lines.map((item) => (
+                <Link
+                  key={item.id}
+                  href={{ query: { line: item.id }, hash: "chat" }}
+                  aria-current={item.id === selected?.id ? "page" : undefined}
+                  className="sb-focus rounded-lg border border-sb-border px-3 py-2 aria-[current=page]:border-sb-accent aria-[current=page]:font-semibold"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+          )}
+          {c.whatsappMessages.length > 0 && (
+            <div className="max-h-72 space-y-2 overflow-auto" aria-label="Últimos mensajes">
+              {c.whatsappMessages.map((message) => (
+                <article key={message.id} className={message.direction === "ENTRANTE"
+                  ? "mr-4 rounded-lg bg-sb-surface-muted p-3"
+                  : "ml-4 rounded-lg border border-sb-border p-3"}>
+                  <small className="text-sb-text-muted">
+                    {date(message.createdAt)} · {message.origin === "APP"
+                      ? "Aplicación móvil"
+                      : names.get(message.senderId ?? "") ?? message.origin ?? message.direction} · {message.status}
+                  </small>
+                  <p className="whitespace-pre-wrap break-words">
+                    {message.body ?? message.templateName ?? message.mediaType ?? "Contenido no textual"}
+                  </p>
+                  {message.mediaId && selected && canFetchMedia(selected.id) && (
+                    <a className="underline" href={"/api/crm/adjuntos/" + message.id}>Descargar adjunto · máximo 5 MB</a>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+          {intakeMessage && <WhatsAppIntakeForm key={intakeMessage.id} messageId={intakeMessage.id} />}
+          {!canSend ? (
+            <p className="rounded-lg bg-sb-surface-muted px-3 py-2.5 text-sb-text-secondary">Envío por WhatsApp no disponible.</p>
+          ) : own && !c.deskClosed ? (
+            <DeskForm
+              {...form}
+              key={selected.id}
+              chat={{ phone: c.phone, version: c.deskVersion, line: selected.id }}
+              kind="send"
+              label="Enviar por WhatsApp"
             >
-              {l.label}
-            </Link>
-          ))}
-        </nav>
-        {intakeMessage && <WhatsAppIntakeForm key={intakeMessage.id} messageId={intakeMessage.id} />}
-        <details>
-          <summary className="cursor-pointer">Responsable y prioridad</summary>
-          <DeskForm {...props} kind="owner" label="Actualizar atención">
-            {priority}
-            <label>
-              Atención
-              <select name="owner" defaultValue={c.deskOwnerId ?? s.uid}>
-                <option value="">Sin asignar</option>
-                {team.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Finalizada
-              <input
-                type="checkbox"
-                name="closed"
-                defaultChecked={c.deskClosed}
-              />
-            </label>
-          </DeskForm>
-        </details>
-        <div
-          className="max-h-80 space-y-2 overflow-auto"
-          aria-label="Últimos mensajes"
-        >
-          {!c.whatsappMessages.length && <p>Sin mensajes vinculados.</p>}
-          {c.whatsappMessages.map((m) => (
-            <article
-              key={m.id}
-              className={
-                m.direction === "ENTRANTE"
-                  ? "mr-6 rounded-xl border border-sb-border bg-sb-surface-muted p-3"
-                  : "ml-6 rounded-xl border border-teal-500/60 bg-sb-surface p-3"
-              }
-            >
-              <small className="text-sb-text-muted">
-                {date(m.createdAt)} ·{" "}
-                {m.origin === "APP"
-                  ? "Aplicación móvil"
-                  : (names.get(m.senderId ?? "") ??
-                    m.origin ??
-                    m.direction)}{" "}
-                · {m.status}
-              </small>
-              <p className="whitespace-pre-wrap break-words">
-                {m.body ??
-                  m.templateName ??
-                  m.mediaType ??
-                  "Contenido no textual"}
-              </p>
-              {m.mediaId && selected && canFetchMedia(selected.id) && (
-                <a className="underline" href={"/api/crm/adjuntos/" + m.id}>
-                  Descargar adjunto · máximo 5 MB
-                </a>
-              )}
-            </article>
-          ))}
-        </div>
-        {!selected || checkWhatsAppCredentials(selected.id) ? (
-          <p>Envío deshabilitado. Conexión empresarial pendiente.</p>
-        ) : own && !c.deskClosed ? (
-          <DeskForm
-            {...props}
-            key={selected.id}
-            chat={{ phone: c.phone, version: c.deskVersion, line: selected.id }}
-            kind="send"
-            label="Enviar por WhatsApp"
-          >
-            <label>
-              Mensaje al cliente
-              <textarea name="body" />
-            </label>
-            <label>
-              Usar plantilla en lugar del texto
-              <select name="template">
-                <option value="">Texto libre</option>
-                {options(Object.keys(WHATSAPP_APPROVED_TEMPLATES))}
-              </select>
-            </label>
-          </DeskForm>
-        ) : (
-          <p>Solo responde el responsable de una atención abierta.</p>
-        )}
-        {(sup || c.deskReviews.length > 0) && (
-          <aside className="rounded-lg border border-amber-500 p-3">
-            <strong>Supervisión privada · no se envía al cliente</strong>
-            {c.deskReviews.map((r) => (
-              <p key={r.id}>
-                {date(r.createdAt)} · {names.get(r.authorId) ?? "Supervisión"} ·{" "}
-                {r.kind} · {r.body}
-              </p>
-            ))}
-            {sup && c.deskOwnerId && (
-              <DeskForm {...props} kind="review" label="Guardar nota interna">
-                <label>
-                  Categoría
-                  <select name="type">
-                    {options(["Recomendación", "Queja", "Evaluación"])}
+              <label>
+                Mensaje al cliente
+                <textarea name="body" rows={2} />
+              </label>
+              <details>
+                <summary className="sb-focus cursor-pointer rounded-md text-sb-text-muted">Usar plantilla</summary>
+                <label className="mt-2">
+                  Plantilla de WhatsApp
+                  <select name="template">
+                    <option value="">Texto libre</option>
+                    {options(Object.keys(WHATSAPP_APPROVED_TEMPLATES))}
                   </select>
                 </label>
+              </details>
+            </DeskForm>
+          ) : !c.deskOwnerId && !c.deskClosed ? (
+            <DeskForm {...form} kind="owner" label="Tomar conversación">
+              <input type="hidden" name="owner" value={s.uid} />
+              <input type="hidden" name="priority" value={c.deskPriority} />
+            </DeskForm>
+          ) : (
+            <p className="text-sb-text-muted">{c.deskClosed ? "Conversación finalizada." : "Puede responder el responsable de la atención."}</p>
+          )}
+          {canManageConversation && (
+            <details className="border-t border-sb-border pt-1">
+              <summary className={disclosure}>Gestionar conversación</summary>
+              <DeskForm {...form} kind="owner" label="Actualizar atención">
+                {priority}
                 <label>
-                  Nota privada
-                  <textarea name="text" required />
+                  Atención
+                  <select name="owner" defaultValue={c.deskOwnerId ?? s.uid}>
+                    <option value="">Sin asignar</option>
+                    {team.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+                  </select>
+                </label>
+                <label className="!flex items-center gap-2">
+                  <input type="checkbox" name="closed" defaultChecked={c.deskClosed} /> Finalizada
                 </label>
               </DeskForm>
-            )}
-          </aside>
-        )}
-      </section>
+            </details>
+          )}
+          {(c.deskReviews.length > 0 || (sup && c.deskOwnerId)) && (
+            <details className="border-t border-sb-border pt-1">
+              <summary className={disclosure}>Notas internas</summary>
+              <ul className="grid gap-2 text-sb-text-secondary">
+                {c.deskReviews.map((review) => <li key={review.id}>
+                  {date(review.createdAt)} · {names.get(review.authorId) ?? "Supervisión"} · {review.kind} · {review.body}
+                </li>)}
+              </ul>
+              {sup && c.deskOwnerId && (
+                <DeskForm {...form} kind="review" label="Guardar nota interna">
+                  <label>
+                    Categoría
+                    <select name="type">{options(["Recomendación", "Queja", "Evaluación"])}</select>
+                  </label>
+                  <label>
+                    Nota privada
+                    <textarea name="text" required rows={2} />
+                  </label>
+                </DeskForm>
+              )}
+            </details>
+          )}
+        </section>
+
+        {history.length > 0 && <details className="rounded-xl border border-sb-border bg-sb-surface px-4 py-1">
+          <summary className={disclosure}>Cambios en la ficha</summary>
+          <ul className="divide-y divide-sb-border pb-2 text-sb-text-secondary">
+            {history.map((event) => (
+              <li className="py-2" key={event.id}>
+                <p>{historyLabels[event.action] ?? event.action}</p>
+                <small className="text-sb-text-muted">{date(event.createdAt)} · {event.actor?.name ?? "Sistema"}</small>
+              </li>
+            ))}
+          </ul>
+        </details>}
+      </div>
     </div>
+  );
+}
+
+const historyLabels: Record<string, string> = {
+  DESK_OWNER: "Atención actualizada",
+  DESK_DEAL: "Negociación actualizada",
+  CUSTOMER_REGISTERED: "Cliente registrado",
+  CUSTOMER_ASSIGNED: "Cartera actualizada",
+  DESK_PROFILE: "Datos de contacto actualizados",
+  PORTFOLIO_MOVED: "Cartera trasladada",
+};
+
+type FormContext = { id: string; version: string };
+
+function CaseSummary({ file, form, editor }: { file: CustomerFile; form: FormContext; editor?: string }) {
+  return (
+    <article className="space-y-1 py-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0">
+          <h3 className="break-words text-base font-semibold">{file.motorcycleInterest || "Expediente comercial"}</h3>
+          <p className="break-all font-mono text-xs text-sb-text-muted">{file.fileNumber}</p>
+        </div>
+        <Badge tone="blue">{file.commercialStage}</Badge>
+      </div>
+      <p className="text-sb-text-secondary">{file.lender || "Financiamiento por definir"}</p>
+      <div className="pt-1">
+        <Link href={`/panel/expedientes?expediente=${file.id}`} className={buttonVariants({ size: "sm" })}>
+          Abrir expediente <ArrowUpRight aria-hidden className="size-4" />
+        </Link>
+      </div>
+      <details>
+        <summary className={disclosure}><Pencil aria-hidden className="size-4" /> Editar negociación</summary>
+        <div className="rounded-lg border border-sb-border bg-sb-surface-muted px-3 py-2">
+          <p className="text-xs text-sb-text-muted">{date(file.updatedAt)} · {editor ?? "Equipo comercial"}</p>
+          <DealForm customerId={form.id} customerVersion={form.version} file={{ ...file, updatedAt: file.updatedAt.toISOString() }} />
+        </div>
+      </details>
+    </article>
+  );
+}
+
+function FollowUp({ task, form, now }: { task: Activity; form: FormContext; now: Date }) {
+  const overdue = task.scheduledAt && task.scheduledAt < now;
+  return (
+    <li className="py-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0">
+          <p className="break-words font-medium">{task.description || "Seguimiento"}</p>
+          <p className="text-xs text-sb-text-muted">{task.scheduledAt ? date(task.scheduledAt) : "Sin fecha"}</p>
+        </div>
+        {overdue && <Badge tone="amber" dot>Vencido</Badge>}
+      </div>
+      <details>
+        <summary className={disclosure}>Registrar resultado</summary>
+        <DeskForm {...form} kind="finish" label="Completar seguimiento">
+          <input name="task" type="hidden" value={task.id} />
+          <input type="hidden" name="taskVersion" value={task.updatedAt.toISOString()} />
+          <label>
+            Resultado
+            <textarea name="result" required rows={2} maxLength={1000} />
+          </label>
+        </DeskForm>
+      </details>
+    </li>
   );
 }
