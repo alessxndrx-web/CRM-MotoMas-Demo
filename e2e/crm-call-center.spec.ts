@@ -86,12 +86,13 @@ test("Mis registros muestra solo lo creado por el operador en todas las sucursal
     })),
   ] });
 
-  const url = "/panel/clientes/atencion/historial";
+  const url = "/panel/clientes/atencion";
   await page.goto(url);
   await expect(page).toHaveURL(/\/login/);
   await login(page, "CALL_CENTER");
-  await page.goto("/panel/clientes/atencion");
-  await page.getByRole("link", { name: "Ver mis registros" }).click();
+  await page.getByRole("link", { name: "Comunicaciones", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${url}$`));
+  await expect(page.getByRole("heading", { name: "Mis registros", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Leads (26)" })).toBeVisible();
   await expect(page.getByText(`${tag}-Historial lead propio`, { exact: true })).toBeVisible();
   await expect(page.getByText(branchB.name, { exact: true })).toBeVisible();
@@ -108,6 +109,19 @@ test("Mis registros muestra solo lo creado por el operador en todas las sucursal
   await expect(page.getByText("No hay coincidencias.")).toBeVisible();
   await page.goto(`${url}?${new URLSearchParams({ q: `${tag}-HIST-AJENO` })}`);
   await expect(page.getByText("No hay coincidencias.")).toBeVisible();
+
+  await page.goto(`${url}/historial?${new URLSearchParams({ tipo: "clientes", q: ownCustomer.name })}`);
+  await expect(page).toHaveURL(new RegExp(`${url}\\?tipo=clientes`));
+  await expect(page.getByText(ownCustomer.name, { exact: true })).toBeVisible();
+
+  await db.user.update({ where: { id: operator.id }, data: { commercialBranches: { connect: { id: branchA.id } } } });
+  await page.getByRole("link", { name: "Atención por sucursal", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Sucursal comercial" })).toHaveValue(branchA.code);
+  await page.getByRole("textbox", { name: "Buscar", exact: true }).fill(tag);
+  await page.getByRole("button", { name: "Filtrar", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${url}\\?vista=atencion`));
+  await expect(page.getByRole("heading", { name: "Call Center", exact: true })).toBeVisible();
+  await expect(page.getByText(`${tag}-Historial lead ajeno`, { exact: true })).toHaveCount(0);
 
   await page.context().clearCookies();
   await login(page, "VENDEDOR");
