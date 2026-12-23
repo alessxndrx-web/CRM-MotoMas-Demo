@@ -14,9 +14,10 @@ import { getPrisma } from "@/server/db/prisma";
 import { whatsappIntakeEnabled } from "@/server/crm/whatsapp-intake/model";
 import { canUseWhatsAppIntake, getIntakeLineIds } from "@/server/crm/whatsapp-intake/service";
 import { notFound } from "next/navigation";
+import CallCenterHistory from "./history";
 import { Intake } from "./intake";
 
-const historyHref = "/panel/clientes/atencion/historial";
+const historyHref = "/panel/clientes/atencion";
 
 export default async function Page({
   searchParams,
@@ -27,16 +28,20 @@ export default async function Page({
     p?: string;
     line?: string;
     operator?: string;
+    tipo?: string;
+    vista?: string;
   }>;
 }) {
   const s = await requireAuth();
   if (!canOperateCrm(s.roleEnum)) notFound();
   const cc = s.roleEnum === "CALL_CENTER",
     admin = s.roleEnum === "ADMIN";
+  const params = await searchParams;
+  if (cc && params.vista !== "atencion") return <CallCenterHistory session={s} params={params} />;
+
   const db = getPrisma();
   const scope = getCrmScopeForUser(s.roleEnum, s.branchId, s.uid);
   const filter = await customerScopeFilter(scope);
-  const params = await searchParams;
   const q = (params.q ?? "").trim().slice(0, 100);
   const page = Math.min(10000, Math.max(1, Math.floor(Number(params.p) || 1)));
   const tab = params.filter ?? "Todas";
@@ -239,6 +244,7 @@ export default async function Page({
   const link = (p: number) =>
     "?" +
     new URLSearchParams({
+      ...(cc && { vista: "atencion" }),
       q,
       line: line?.id ?? "",
       operator: operator?.id ?? "",
@@ -315,6 +321,7 @@ export default async function Page({
         </form>
       )}
       <form className="flex flex-wrap gap-3 rounded-xl border border-sb-border bg-sb-surface p-4 [&_select]:rounded-lg [&_select]:border [&_select]:border-sb-field [&_select]:bg-sb-surface [&_select]:px-2 [&_select]:py-2">
+        {cc && <input type="hidden" name="vista" value="atencion" />}
         <input
           aria-label="Buscar"
           name="q"
