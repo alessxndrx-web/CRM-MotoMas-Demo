@@ -1422,6 +1422,7 @@ enum DelegatedPermission {
   /// actualizar cuentas publicitarias. Las cuentas no pertenecen a ninguna
   /// sucursal: gestionarlas exige la concesión global.
   MARKETING_GESTIONAR_INTEGRACIONES
+  MARKETING_SUPERVISAR_CONVERSACIONES
 }
 
 /// Patch CRM-INT1 — una concesión de {@link DelegatedPermission}.

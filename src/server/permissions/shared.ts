@@ -1,26 +1,29 @@
 /**
  * Patch CRM-INT1 — permisos delegados, tipos y etiquetas puros.
  *
- * El rol decide qué ve una persona; esto decide qué puede **modificar** un
- * usuario de Marketing y en qué sucursales. Ver `UserPermissionGrant` en el
+ * Las concesiones habilitan acciones o lecturas específicas de Marketing
+ * y delimitan las sucursales. Ver `UserPermissionGrant` en el
  * esquema.
  */
 
 export type DelegatedPermissionValue =
   | "MARKETING_GESTIONAR_CAMPANAS"
   | "MARKETING_REPORTAR_LEADS"
-  | "MARKETING_GESTIONAR_INTEGRACIONES";
+  | "MARKETING_GESTIONAR_INTEGRACIONES"
+  | "MARKETING_SUPERVISAR_CONVERSACIONES";
 
 export const delegatedPermissionValues: DelegatedPermissionValue[] = [
   "MARKETING_GESTIONAR_CAMPANAS",
   "MARKETING_REPORTAR_LEADS",
   "MARKETING_GESTIONAR_INTEGRACIONES",
+  "MARKETING_SUPERVISAR_CONVERSACIONES",
 ];
 
 export const delegatedPermissionLabels: Record<DelegatedPermissionValue, string> = {
   MARKETING_GESTIONAR_CAMPANAS: "Crear y editar campañas",
   MARKETING_REPORTAR_LEADS: "Reportar leads por campaña",
   MARKETING_GESTIONAR_INTEGRACIONES: "Gestionar la integración con Meta",
+  MARKETING_SUPERVISAR_CONVERSACIONES: "Supervisar conversaciones de WhatsApp",
 };
 
 export const delegatedPermissionHints: Record<DelegatedPermissionValue, string> = {
@@ -30,6 +33,8 @@ export const delegatedPermissionHints: Record<DelegatedPermissionValue, string> 
     "La cifra que Marketing registra por sucursal para conciliar con el CRM.",
   MARKETING_GESTIONAR_INTEGRACIONES:
     "Páginas y leads pendientes de Meta por sucursal; las cuentas publicitarias exigen todas.",
+  MARKETING_SUPERVISAR_CONVERSACIONES:
+    "Lectura de conversaciones de asesores en las sucursales concedidas.",
 };
 
 export function isDelegatedPermissionValue(
@@ -41,7 +46,7 @@ export function isDelegatedPermissionValue(
 /** Cómo alcanza una concesión: a nadie, a todas las sucursales o a algunas. */
 export type GrantMode = "NONE" | "ALL" | "BRANCHES";
 
-/** Un usuario de Marketing con lo que puede modificar. */
+/** Alcance de las concesiones asignadas a un usuario de Marketing. */
 export type MarketingUserGrantsDTO = {
   userId: string;
   name: string;

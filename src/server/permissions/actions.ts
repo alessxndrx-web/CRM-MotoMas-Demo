@@ -124,5 +124,6 @@ export async function setDelegatedPermissionAction(input: {
 
   revalidatePath("/panel/configuracion");
   revalidatePath("/panel/marketing");
+  revalidatePath("/panel/marketing/conversaciones");
   return { ok: true };
 }
