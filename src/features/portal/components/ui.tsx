@@ -20,11 +20,11 @@ import { cn } from "@/lib/utils";
 // Primary = brand navy. Accent = MotoMas orange (the conversion CTA).
 // CTA microinteraction: a 1px lift plus a slightly deeper shadow on hover.
 export const btnPrimary =
-  "inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-navy px-6 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-navy-soft hover:shadow-[0_10px_24px_rgba(18,40,76,0.30)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40 focus-visible:ring-offset-2 motion-reduce:hover:translate-y-0";
+  "inline-flex h-12 items-center justify-center gap-2 rounded-none bg-navy px-6 text-sm font-bold text-white transition-[background-color,box-shadow,transform] duration-150 hover:bg-navy-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40 focus-visible:ring-offset-2";
 export const btnAccent =
-  "inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 px-6 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(249,115,22,0.28)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-orange-600 hover:shadow-[0_14px_30px_rgba(249,115,22,0.36)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 focus-visible:ring-offset-2 motion-reduce:hover:translate-y-0";
+  "inline-flex h-12 items-center justify-center gap-2 rounded-none bg-[#ff6e1a] px-6 text-sm font-bold text-[#050b18] transition-[background-color,box-shadow,transform] duration-150 hover:bg-[#ff833a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50 focus-visible:ring-offset-2";
 export const btnOutline =
-  "inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-6 text-sm font-semibold text-slate-700 transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40 focus-visible:ring-offset-2 motion-reduce:hover:translate-y-0";
+  "inline-flex h-12 items-center justify-center gap-2 rounded-none border border-slate-300 bg-white px-6 text-sm font-bold text-slate-800 transition-[background-color,border-color,color] duration-150 hover:border-navy hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40 focus-visible:ring-offset-2";
 
 export const inputClass =
   "h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-navy focus:ring-2 focus:ring-navy/20";
@@ -131,7 +131,6 @@ export function PortalPageHeader({
   eyebrow,
   title,
   description,
-  tone = "blue",
   children,
 }: {
   eyebrow?: string;
@@ -141,16 +140,18 @@ export function PortalPageHeader({
   children?: ReactNode;
 }) {
   return (
-    <div className="border-b border-slate-200 bg-white">
-      <div aria-hidden className="brand-rule h-1 w-full" />
-      <div className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6 lg:px-8">
+    <div className="border-b border-white/15 bg-[#050b18] text-white">
+      <div className="mx-auto max-w-[1380px] px-4 py-10 sm:px-8 lg:py-14">
         <div className="animate-fade-up">
-          {eyebrow ? <PortalBadge tone={tone}>{eyebrow}</PortalBadge> : null}
-          <h1 className="mt-4 text-balance text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          <div aria-hidden="true" className="v5-orange-rule mb-4" />
+          {eyebrow ? (
+            <p className="text-xs font-bold text-[#ff833a]">{eyebrow}</p>
+          ) : null}
+          <h1 className="mt-1.5 text-balance text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
             {title}
           </h1>
           {description ? (
-            <p className="mt-3 max-w-2xl text-base leading-7 text-slate-600">
+            <p className="mt-3 max-w-2xl text-base leading-7 text-[#c9d3e0]">
               {description}
             </p>
           ) : null}

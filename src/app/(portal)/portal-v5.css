@@ -1,0 +1,1050 @@
+/* ==========================================================================
+   MOTOMAS NICARAGUA — BEYOND THE ROAD V5 (DEFINITIVE PORTAL STYLESHEET)
+   Scoped strictly to `.v5-portal` inside `src/app/(portal)/layout.tsx` so
+   `:root`, `globals.css`, `/panel/*`, `/pos/*` and `/login` remain 100%
+   untouched.
+   ========================================================================== */
+
+.v5-portal {
+  --v5-abyss: #050b18;
+  --v5-studio-dark: #070b13;
+  --v5-navy: #12284c;
+  --v5-navy-deep: #09162d;
+  --v5-mist: #c9d3e0;
+  --v5-white: #f3f6fb;
+
+  --v5-gallery: #eef1f5;
+  --v5-surface: #ffffff;
+  --v5-cyclorama: #e3e8ef;
+  --v5-ink: #0f1d36;
+  --v5-muted: #46556d;
+
+  --v5-orange: #ff6e1a;
+  --v5-orange-hover: #ff833a;
+
+  --v5-rule-dark: rgba(243, 246, 251, 0.16);
+  --v5-rule-light: rgba(18, 40, 76, 0.15);
+
+  --v5-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Strict 3-size body typography discipline below hero */
+  --v5-text-h2: clamp(1.75rem, 2.8vw, 2.65rem);
+  --v5-text-body: 1rem;
+  --v5-text-sm: 0.875rem;
+
+  font-family: var(--font-v5-body), "Segoe UI", sans-serif;
+  font-size: var(--v5-text-body);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--v5-gallery);
+  color: var(--v5-ink);
+  overflow-x: clip;
+  -webkit-tap-highlight-color: rgba(255, 110, 26, 0.18);
+}
+
+.v5-portal h1,
+.v5-portal h2,
+.v5-portal h3,
+.v5-display {
+  font-family: var(--font-v5-display), "Segoe UI", sans-serif;
+  text-wrap: balance;
+}
+
+.v5-portal a,
+.v5-portal button,
+.v5-portal summary,
+.v5-portal [tabindex="0"] {
+  touch-action: manipulation;
+}
+
+.v5-portal :focus-visible {
+  outline: 3px solid var(--v5-orange);
+  outline-offset: 3px;
+}
+
+.v5-skip-link {
+  position: fixed;
+  top: 12px;
+  left: -9999px;
+  z-index: 9999;
+  background: var(--v5-orange);
+  color: var(--v5-abyss);
+  padding: 12px 20px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.v5-skip-link:focus {
+  left: 16px;
+}
+
+/* ==========================================================================
+   ARCHITECTURAL BUTTONS (Sharp automotive geometry · AAA contrast)
+   ========================================================================== */
+.v5-cta-orange,
+.v5-cta-navy,
+.v5-cta-ghost-dark,
+.v5-cta-ghost-light {
+  min-height: 46px;
+  padding: 0 24px;
+  border-radius: 0;
+  font-family: var(--font-v5-body), "Segoe UI", sans-serif;
+  font-size: var(--v5-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--v5-ease),
+    color 160ms var(--v5-ease),
+    border-color 160ms var(--v5-ease),
+    transform 160ms var(--v5-ease);
+}
+
+.v5-cta-orange {
+  background: var(--v5-orange);
+  color: var(--v5-abyss);
+  border: 1px solid var(--v5-orange);
+}
+
+.v5-cta-orange:hover {
+  background: var(--v5-orange-hover);
+  border-color: var(--v5-orange-hover);
+}
+
+.v5-cta-navy {
+  background: var(--v5-navy);
+  color: var(--v5-white);
+  border: 1px solid var(--v5-navy);
+}
+
+.v5-cta-navy:hover {
+  background: var(--v5-navy-deep);
+  border-color: var(--v5-navy-deep);
+}
+
+.v5-cta-ghost-dark {
+  background: rgba(5, 11, 24, 0.56);
+  color: var(--v5-white);
+  border: 1px solid var(--v5-rule-dark);
+}
+
+.v5-cta-ghost-dark:hover {
+  background: rgba(243, 246, 251, 0.12);
+  border-color: var(--v5-orange);
+}
+
+.v5-cta-ghost-light {
+  background: transparent;
+  color: var(--v5-navy);
+  border: 1px solid var(--v5-rule-light);
+}
+
+.v5-cta-ghost-light:hover {
+  background: var(--v5-navy);
+  color: var(--v5-white);
+  border-color: var(--v5-navy);
+}
+
+.v5-orange-rule {
+  width: 44px;
+  height: 3px;
+  background: var(--v5-orange);
+}
+
+/* ==========================================================================
+   HEADER CHROME
+   ========================================================================== */
+.v5-header {
+  position: sticky;
+  top: 0;
+  z-index: 120;
+  background: rgba(5, 11, 24, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--v5-rule-dark);
+  color: var(--v5-white);
+}
+
+.v5-header-inner {
+  width: min(1380px, 100% - 32px);
+  min-height: 74px;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+@media (min-width: 768px) {
+  .v5-header-inner {
+    width: min(1380px, 100% - 64px);
+    min-height: 78px;
+  }
+}
+
+.v5-logo-plate {
+  background: rgba(247, 249, 252, 0.97);
+  padding: 5px 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v5-nav-link {
+  position: relative;
+  min-height: 44px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--v5-mist);
+  font-size: var(--v5-text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 160ms var(--v5-ease);
+}
+
+.v5-nav-link:hover,
+.v5-nav-link[aria-current="page"] {
+  color: var(--v5-white);
+}
+
+.v5-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9px;
+  height: 2px;
+  background: var(--v5-orange);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 180ms var(--v5-ease);
+}
+
+.v5-nav-link:hover::after,
+.v5-nav-link[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+
+/* ==========================================================================
+   ACT I · CINEMATIC HERO CAROUSEL (V3 Spatial Stage + V4 Non-Occluded Type)
+   ========================================================================== */
+.v5-hero {
+  position: relative;
+  min-height: clamp(620px, 86dvh, 940px);
+  background: var(--v5-abyss);
+  color: var(--v5-white);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  touch-action: pan-y;
+}
+
+.v5-hero-scene-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.v5-hero-scene-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 56%;
+  opacity: 0;
+  transform: scale(1.028);
+  transform-origin: 50% 78%;
+  transition:
+    opacity 760ms var(--v5-ease),
+    transform 6800ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.v5-hero-scene-img.is-active {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Subtle upper architectural sky/wall word — positioned strictly in the upper
+   clearing so zero headlines, specs, or buttons are ever obscured. */
+.v5-hero-sky-word {
+  position: absolute;
+  top: clamp(18px, 4dvh, 44px);
+  right: clamp(16px, 4vw, 64px);
+  z-index: 2;
+  font-family: var(--font-v5-display), sans-serif;
+  font-weight: 800;
+  font-size: clamp(2.8rem, 8.6vw, 8.6rem);
+  line-height: 0.88;
+  letter-spacing: -0.035em;
+  color: rgba(243, 246, 251, 0.085);
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Calibrated asymmetric gradient scrim: guarantees AAA legibility on the left
+   editorial column while leaving the motorcycle stage bright and crisp on the right */
+.v5-hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      96deg,
+      rgba(5, 11, 24, 0.92) 0%,
+      rgba(5, 11, 24, 0.78) 34%,
+      rgba(5, 11, 24, 0.28) 62%,
+      rgba(5, 11, 24, 0.14) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(5, 11, 24, 0.44) 0%,
+      rgba(5, 11, 24, 0) 28%,
+      rgba(5, 11, 24, 0.12) 72%,
+      rgba(5, 11, 24, 0.94) 100%
+    );
+}
+
+.v5-hero-grid {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  width: min(1380px, 100% - 32px);
+  margin-inline: auto;
+  padding-top: clamp(28px, 5dvh, 60px);
+  padding-bottom: 16px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  align-items: center;
+}
+
+@media (min-width: 1024px) {
+  .v5-hero-grid {
+    width: min(1380px, 100% - 64px);
+    grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+    gap: 32px;
+  }
+}
+
+.v5-hero-copy {
+  position: relative;
+  z-index: 7;
+  max-width: 560px;
+}
+
+.v5-hero-h1 {
+  font-size: clamp(2.15rem, 4.4vw, 4.25rem);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+  color: var(--v5-white);
+}
+
+.v5-hero-telemetry {
+  margin-top: 14px;
+  font-size: var(--v5-text-sm);
+  font-weight: 700;
+  color: var(--v5-orange-hover);
+}
+
+.v5-hero-lead {
+  margin-top: 12px;
+  max-width: 48ch;
+  font-size: var(--v5-text-body);
+  color: var(--v5-mist);
+}
+
+/* Grounded motorcycle stage: 100% anchored to the floor, zero floating/swaying,
+   zero wheel sliding. */
+.v5-hero-bike-stage {
+  position: relative;
+  z-index: 6;
+  min-height: 220px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.v5-hero-bike-stage:empty {
+  min-height: 96px;
+}
+
+@media (min-width: 1024px) {
+  .v5-hero-bike-stage,
+  .v5-hero-bike-stage:empty {
+    min-height: 450px;
+  }
+}
+
+.v5-hero-bike-ground {
+  position: absolute;
+  width: min(74%, 520px);
+  bottom: 8px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(2, 5, 12, 0.72) 0%,
+    rgba(2, 5, 12, 0.28) 55%,
+    rgba(2, 5, 12, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.v5-hero-bike-img {
+  position: relative;
+  z-index: 2;
+  width: auto;
+  max-width: 100%;
+  max-height: clamp(235px, 48dvh, 510px);
+  object-fit: contain;
+  transform-origin: 50% 96%;
+  animation: v5-optical-settle 560ms var(--v5-ease) both;
+}
+
+@keyframes v5-optical-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.v5-hero-horizon {
+  position: relative;
+  z-index: 8;
+  width: min(1380px, 100% - 32px);
+  margin-inline: auto;
+  padding-bottom: 84px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+@media (min-width: 1024px) {
+  .v5-hero-horizon {
+    width: min(1380px, 100% - 64px);
+    padding-bottom: clamp(18px, 3dvh, 30px);
+  }
+}
+
+.v5-transport-group {
+  display: inline-flex;
+  border: 1px solid var(--v5-rule-dark);
+  background: rgba(5, 11, 24, 0.68);
+  backdrop-filter: blur(8px);
+}
+
+.v5-transport-btn {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--v5-rule-dark);
+  color: var(--v5-white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--v5-ease),
+    color 160ms var(--v5-ease);
+}
+
+.v5-transport-btn:last-child {
+  border-right: 0;
+}
+
+.v5-transport-btn:hover {
+  background: rgba(243, 246, 251, 0.12);
+  color: var(--v5-orange-hover);
+}
+
+.v5-waypoint-list {
+  display: flex;
+  flex: 1;
+  min-width: min(100%, 300px);
+  justify-content: flex-end;
+  gap: 12px;
+  overflow-x: auto;
+}
+
+.v5-waypoint {
+  min-height: 44px;
+  min-width: 96px;
+  padding: 6px 2px 0;
+  background: transparent;
+  border: 0;
+  color: rgba(201, 211, 224, 0.7);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  transition: color 160ms var(--v5-ease);
+}
+
+.v5-waypoint:hover,
+.v5-waypoint.is-active {
+  color: var(--v5-white);
+}
+
+.v5-wp-track {
+  display: block;
+  width: 100%;
+  height: 2px;
+  background: rgba(243, 246, 251, 0.22);
+  overflow: hidden;
+}
+
+.v5-wp-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--v5-orange);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+/* ==========================================================================
+   ACT II · VIRTUAL DEALERSHIP & REUSABLE 360° VIEWER (V3 64/36 + V4 Stages)
+   ========================================================================== */
+.v5-showroom-section {
+  background: var(--v5-gallery);
+  color: var(--v5-ink);
+  padding-top: 48px;
+  padding-bottom: 72px;
+}
+
+.v5-shell {
+  width: min(1380px, 100% - 32px);
+  margin-inline: auto;
+}
+
+@media (min-width: 768px) {
+  .v5-shell {
+    width: min(1380px, 100% - 64px);
+  }
+}
+
+.v5-h2 {
+  font-size: var(--v5-text-h2);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+}
+
+.v5-segment-tab {
+  min-height: 44px;
+  padding: 8px 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font-family: var(--font-v5-body), sans-serif;
+  font-size: var(--v5-text-body);
+  font-weight: 600;
+  color: var(--v5-muted);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    color 160ms var(--v5-ease),
+    border-color 160ms var(--v5-ease);
+}
+
+.v5-segment-tab:hover,
+.v5-segment-tab.is-active {
+  color: var(--v5-navy);
+}
+
+.v5-segment-tab.is-active {
+  border-bottom-color: var(--v5-orange);
+}
+
+/* Asymmetric 64 / 36 Dealership Diptych */
+.v5-showroom-diptych {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 32px;
+  align-items: start;
+}
+
+@media (min-width: 1080px) {
+  .v5-showroom-diptych {
+    grid-template-columns: minmax(0, 64fr) minmax(0, 36fr);
+    gap: 44px;
+  }
+}
+
+/* Reusable 360° Plinth Stage */
+.v5-viewer-plinth {
+  position: relative;
+  min-width: 0;
+  min-height: 460px;
+  background: var(--v5-cyclorama);
+  border: 1px solid var(--v5-rule-light);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition:
+    background-color 420ms var(--v5-ease),
+    border-color 420ms var(--v5-ease);
+}
+
+@media (min-width: 768px) {
+  .v5-viewer-plinth {
+    min-height: 560px;
+  }
+}
+
+.v5-viewer-plinth[data-polarity="dark"] {
+  background: var(--v5-studio-dark);
+  color: var(--v5-white);
+  border-color: rgba(18, 40, 76, 0.36);
+}
+
+.v5-viewer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.v5-viewer-backdrop img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 58%;
+  opacity: 0;
+  transition: opacity 480ms var(--v5-ease);
+}
+
+.v5-viewer-backdrop img.is-active {
+  opacity: 1;
+}
+
+.v5-viewer-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(238, 241, 245, 0.84) 0%,
+    rgba(238, 241, 245, 0.04) 24%,
+    rgba(238, 241, 245, 0.04) 76%,
+    rgba(238, 241, 245, 0.88) 100%
+  );
+}
+
+.v5-viewer-plinth[data-polarity="dark"] .v5-viewer-backdrop::after {
+  background: linear-gradient(
+    180deg,
+    rgba(5, 11, 24, 0.82) 0%,
+    rgba(5, 11, 24, 0.06) 24%,
+    rgba(5, 11, 24, 0.08) 76%,
+    rgba(5, 11, 24, 0.88) 100%
+  );
+}
+
+.v5-viewer-toolbar {
+  position: relative;
+  z-index: 7;
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.v5-segmented-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--v5-rule-light);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+}
+
+.v5-viewer-plinth[data-polarity="dark"] .v5-segmented-bar {
+  border-color: var(--v5-rule-dark);
+  background: rgba(5, 11, 24, 0.76);
+}
+
+.v5-seg-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--v5-rule-light);
+  font-family: var(--font-v5-body), sans-serif;
+  font-size: var(--v5-text-sm);
+  font-weight: 600;
+  color: var(--v5-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background-color 150ms var(--v5-ease),
+    color 150ms var(--v5-ease);
+}
+
+.v5-seg-btn:last-child {
+  border-right: 0;
+}
+
+.v5-viewer-plinth[data-polarity="dark"] .v5-seg-btn {
+  border-right-color: var(--v5-rule-dark);
+  color: var(--v5-mist);
+}
+
+.v5-seg-btn.is-active {
+  background: var(--v5-navy);
+  color: var(--v5-white);
+}
+
+.v5-viewer-plinth[data-polarity="dark"] .v5-seg-btn.is-active {
+  background: var(--v5-orange);
+  color: var(--v5-abyss);
+}
+
+/* Interactive 360° Canvas Stage */
+.v5-canvas-interactive {
+  position: relative;
+  z-index: 4;
+  flex: 1;
+  width: 100%;
+  min-height: 300px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.v5-canvas-interactive[data-has-360="true"] {
+  cursor: grab;
+}
+
+.v5-canvas-interactive[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.v5-stage-canvas {
+  width: 100%;
+  height: 100%;
+  max-height: 430px;
+  display: block;
+}
+
+/* Verified Hotspot Pins (44x44px accessible hit target) */
+.v5-hotspot-pin {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -22px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+}
+
+.v5-hotspot-dot {
+  width: 24px;
+  height: 24px;
+  background: var(--v5-orange);
+  color: var(--v5-abyss);
+  border: 2px solid var(--v5-white);
+  font-size: 0.8125rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 14px rgba(5, 11, 24, 0.45);
+  transition: transform 160ms var(--v5-ease);
+}
+
+.v5-hotspot-pin:hover .v5-hotspot-dot,
+.v5-hotspot-pin[aria-expanded="true"] .v5-hotspot-dot {
+  transform: scale(1.14);
+}
+
+/* Color Swatch Selector */
+.v5-color-swatch-btn {
+  min-height: 38px;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--v5-rule-light);
+  color: var(--v5-ink);
+  font-size: var(--v5-text-sm);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    border-color 150ms var(--v5-ease),
+    background-color 150ms var(--v5-ease),
+    color 150ms var(--v5-ease);
+}
+
+.v5-viewer-plinth[data-polarity="dark"] .v5-color-swatch-btn {
+  background: rgba(5, 11, 24, 0.78);
+  border-color: var(--v5-rule-dark);
+  color: var(--v5-white);
+}
+
+.v5-color-swatch-btn.is-active {
+  border-color: var(--v5-orange);
+  box-shadow: inset 0 0 0 1px var(--v5-orange);
+}
+
+.v5-swatch-chip {
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(15, 29, 54, 0.28);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.v5-viewer-footer {
+  position: relative;
+  z-index: 7;
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--v5-rule-light);
+}
+
+.v5-viewer-plinth[data-polarity="dark"] .v5-viewer-footer {
+  border-top-color: var(--v5-rule-dark);
+}
+
+/* Swiss Specification & Commercial Column */
+.v5-swiss-ledger {
+  border-top: 1px solid var(--v5-rule-light);
+}
+
+.v5-swiss-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--v5-rule-light);
+}
+
+.v5-swiss-row dt {
+  font-size: var(--v5-text-sm);
+  color: var(--v5-muted);
+}
+
+.v5-swiss-row dd {
+  font-size: var(--v5-text-sm);
+  font-weight: 700;
+  color: var(--v5-ink);
+  text-align: right;
+}
+
+.v5-comm-row {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  background: var(--v5-surface);
+  border: 1px solid var(--v5-rule-light);
+  color: var(--v5-navy);
+  font-size: var(--v5-text-sm);
+  font-weight: 700;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--v5-ease),
+    border-color 150ms var(--v5-ease),
+    color 150ms var(--v5-ease);
+}
+
+.v5-comm-row:hover {
+  border-color: var(--v5-navy);
+  background: rgba(18, 40, 76, 0.04);
+}
+
+/* Horizontal 15-Model Runway Strip */
+.v5-runway-strip {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scroll-snap-type: x proximity;
+}
+
+.v5-runway-item {
+  flex: 0 0 164px;
+  scroll-snap-align: start;
+  background: var(--v5-surface);
+  border: 1px solid var(--v5-rule-light);
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  transition:
+    border-color 160ms var(--v5-ease),
+    background-color 160ms var(--v5-ease),
+    transform 160ms var(--v5-ease);
+}
+
+.v5-runway-item:hover {
+  border-color: var(--v5-navy);
+  transform: translateY(-2px);
+}
+
+.v5-runway-item.is-active {
+  border-color: var(--v5-orange);
+  box-shadow: inset 0 -3px 0 0 var(--v5-orange);
+  background: #ffffff;
+}
+
+/* ==========================================================================
+   ACT III · DARK ENGINEERING SPOTLIGHT (#070B13)
+   ========================================================================== */
+.v5-engineering-section {
+  position: relative;
+  background: var(--v5-studio-dark);
+  color: var(--v5-white);
+  padding-block: 68px;
+  overflow: hidden;
+}
+
+.v5-eng-metric {
+  font-family: var(--font-v5-display), sans-serif;
+  font-weight: 800;
+  font-size: clamp(3.4rem, 6.8vw, 6.2rem);
+  line-height: 0.92;
+  letter-spacing: -0.04em;
+  color: var(--v5-white);
+}
+
+.v5-eng-metric span {
+  font-size: 0.42em;
+  color: var(--v5-orange);
+  margin-left: 6px;
+}
+
+.v5-eng-tab {
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid var(--v5-rule-dark);
+  color: var(--v5-mist);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition:
+    border-color 160ms var(--v5-ease),
+    color 160ms var(--v5-ease),
+    background-color 160ms var(--v5-ease);
+}
+
+.v5-eng-tab:hover,
+.v5-eng-tab.is-active {
+  color: var(--v5-white);
+  background: rgba(243, 246, 251, 0.04);
+}
+
+.v5-eng-tab.is-active {
+  border-left-color: var(--v5-orange);
+}
+
+/* ==========================================================================
+   ACT IV · 13 NICARAGUAN BRANCHES DIRECTORY (#EEF1F5)
+   ========================================================================== */
+.v5-branches-section {
+  background: var(--v5-gallery);
+  color: var(--v5-ink);
+  padding-block: 68px;
+  border-top: 1px solid var(--v5-rule-light);
+}
+
+.v5-branch-row {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  background: var(--v5-surface);
+  border: 1px solid var(--v5-rule-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition:
+    border-color 150ms var(--v5-ease),
+    background-color 150ms var(--v5-ease);
+}
+
+.v5-branch-row.is-active {
+  border-color: var(--v5-orange);
+  box-shadow: inset 3px 0 0 0 var(--v5-orange);
+}
+
+/* ==========================================================================
+   DIALOGS / EXPANDED VIEWER (overscroll-behavior: contain)
+   ========================================================================== */
+.v5-dialog {
+  margin: auto;
+  width: min(1160px, 100% - 24px);
+  max-height: calc(100dvh - 24px);
+  border: 1px solid var(--v5-rule-dark);
+  background: var(--v5-abyss);
+  color: var(--v5-white);
+  padding: 0;
+  overscroll-behavior: contain;
+}
+
+.v5-dialog::backdrop {
+  background: rgba(3, 7, 16, 0.86);
+  backdrop-filter: blur(8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v5-hero-scene-img,
+  .v5-hero-bike-img,
+  .v5-runway-item {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+}
