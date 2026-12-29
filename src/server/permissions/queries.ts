@@ -7,7 +7,7 @@ import {
 } from "@/server/permissions/shared";
 
 /**
- * Patch CRM-INT1 — los usuarios de Marketing y lo que cada uno puede modificar.
+ * Patch CRM-INT1 — las concesiones de cada usuario de Marketing.
  * Sólo la lee la pantalla de Configuración del Administrador.
  */
 export async function listMarketingUsersWithGrants(): Promise<MarketingUserGrantsDTO[]> {

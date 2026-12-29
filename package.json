@@ -64,6 +64,7 @@
     "smoke:crm-cc1": "node --env-file=.env --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/crmcc1-call-center.ts",
     "e2e:crm-cc1": "playwright test -c playwright.crm-cc1.config.ts",
     "smoke:crm-ficha": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/crmaud2-ficha-avisos-paginacion.ts",
+    "smoke:marketing-whatsapp-supervision": "node --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/marketing-whatsapp-supervision.ts",
     "smoke:crm-matriz": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/crmaud1-matriz-roles.ts",
     "smoke:crm-qa": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/crmqa1-roles-reservas-pagos.ts",
     "smoke:crm-int1": "node --experimental-strip-types --no-warnings --import ./prisma/smoke/register.mjs prisma/smoke/crmint1-flujo-integral.ts",

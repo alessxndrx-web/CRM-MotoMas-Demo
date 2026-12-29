@@ -20,18 +20,7 @@ import {
   type MarketingUserGrantsDTO,
 } from "@/server/permissions/shared";
 
-/**
- * Patch CRM-INT1 — qué puede modificar cada usuario de Marketing, y dónde.
- *
- * El rol MARKETING da **visibilidad global** (campañas de todas las sucursales
- * y la visión comercial de sólo lectura). Editar es otra cosa y se concede
- * aquí, por usuario, permiso y sucursal: campañas, reportes de leads e
- * integración con Meta. **Nadie empieza con permisos de edición** (Patch
- * CRM-INT2 retiró las concesiones globales que CRM-INT1 sembraba).
- *
- * La decisión se aplica en el servidor: cada acción de Marketing la vuelve a
- * leer de la base. Esta pantalla sólo la edita.
- */
+/** Concesiones por usuario y sucursal. El servidor valida cada acceso. */
 export function MarketingPermissionsPanel({
   branches,
   users,
@@ -46,8 +35,8 @@ export function MarketingPermissionsPanel({
         Permisos de Marketing
       </h3>
       <p className="mt-1 text-sm text-slate-500">
-        Marketing ve todas las sucursales. Aquí decides quién puede además crear
-        o editar campañas y reportar leads, y en qué sucursales.
+        Configura por persona y sucursal la supervisión de WhatsApp, las campañas,
+        los reportes de leads y las integraciones.
       </p>
       {users.length ? (
         <div className="mt-5 space-y-4">

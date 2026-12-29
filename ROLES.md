@@ -793,6 +793,7 @@ campaña, canal, sucursal, motocicleta de interés, estado general, resultado fi
 cuando existe y fecha de conversión cuando puede obtenerse del expediente. No
 incluye nombre, teléfono, cédula, correo, vendedor, notas privadas, documentos,
 evaluaciones de crédito, referencias, conversaciones ni observaciones sensibles.
+La supervisión de WhatsApp se autoriza mediante una concesión independiente.
 
 Marketing no opera leads ni cambia su estado, asignación o sucursal; tampoco
 gestiona clientes, expedientes, inventario, reservas, traslados, ventas, créditos,
@@ -1212,3 +1213,13 @@ La matriz completa está en [docs/SALES_ROLES.md](docs/SALES_ROLES.md) §6 y §6
   Administrador. Nada se vincula solo.
 - **WhatsApp.** Sin cambios de permisos (`canOperateCrm`). Un mensaje de un
   número que comparten varios clientes no se asocia a ninguno.
+
+## Supervisión de WhatsApp
+
+- **Administrador** tiene acceso a la supervisión de las sucursales activas. Desde **Configuración → Permisos de Marketing** puede conceder o revocar el permiso por usuario y sucursal.
+- **Marketing** necesita la concesión **Supervisar conversaciones de WhatsApp**. En **Marketing → Supervisión de WhatsApp** puede leer los mensajes sincronizados de los clientes y leads atendidos en las sucursales concedidas. Las líneas compartidas se delimitan por la sucursal del registro vinculado.
+- La pantalla es de solo lectura. Cada apertura de una conversación registra el usuario, el registro consultado, la sucursal y la línea en la auditoría.
+
+Para volver a una versión anterior del CRM, primero guarda **Sin permiso** en
+cada cuenta que tenga esta concesión. Después restaura la versión anterior de
+la aplicación y conserva la migración aditiva.
