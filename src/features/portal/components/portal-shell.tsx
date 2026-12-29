@@ -1,18 +1,31 @@
 import { Suspense, type ReactNode } from "react";
 
 import { MobileStickyCTA } from "@/features/portal/components/mobile-sticky-cta";
-import { PublicFooter } from "@/features/portal/components/public-footer";
 import { PortalLogo } from "@/features/portal/components/portal-logo";
+import { PublicFooter } from "@/features/portal/components/public-footer";
 import { PublicHeader } from "@/features/portal/components/public-header";
+import { cn } from "@/lib/utils";
 
-export function PortalShell({ children }: { children: ReactNode }) {
+export function PortalShell({
+  children,
+  fontClassName,
+}: {
+  children: ReactNode;
+  fontClassName?: string;
+}) {
   return (
-    <div className="portal-canvas flex min-h-screen flex-col text-slate-900">
+    <div className={cn("v5-portal flex min-h-screen flex-col", fontClassName)}>
+      <a className="v5-skip-link" href="#contenido-principal">
+        Saltar al contenido principal
+      </a>
+
       <Suspense fallback={<HeaderFallback />}>
         <PublicHeader />
       </Suspense>
 
-      <main className="flex-1">{children}</main>
+      <main className="flex-1" id="contenido-principal">
+        {children}
+      </main>
 
       <PublicFooter />
       <MobileStickyCTA />
@@ -20,13 +33,13 @@ export function PortalShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Mirrors the real header's height so hydration does not shift the page. */
 function HeaderFallback() {
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/85 backdrop-blur-md">
-      <div aria-hidden className="brand-rule h-0.5 w-full" />
-      <div className="mx-auto flex max-w-[1240px] items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
-        <PortalLogo className="h-11 sm:h-12" />
+    <header className="v5-header">
+      <div className="v5-header-inner">
+        <span className="v5-logo-plate">
+          <PortalLogo className="h-8 sm:h-9" />
+        </span>
       </div>
     </header>
   );

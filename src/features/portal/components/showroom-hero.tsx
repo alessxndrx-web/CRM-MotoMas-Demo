@@ -3,192 +3,390 @@
 /* eslint-disable @next/next/no-img-element */
 
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Pause,
+  Play,
+  RotateCw,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
-import { btnAccent, btnOutline, PortalBadge } from "@/features/portal/components/ui";
+import {
+  HERO_CAROUSEL_SLIDES,
+  type HeroCarouselSlide,
+} from "@/data/catalog/showroom-v5";
 import { cn } from "@/lib/utils";
 
-export type ShowroomModel = {
-  slug: string;
-  name: string;
-  image: string;
-  shortDescription: string | null;
+const SLIDE_DURATION_MS = 7000;
+const preloadedHeroUrls = new Set<string>();
+
+function subscribeReducedMotion(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const mql = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+
+function getReducedMotionSnapshot() {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function getReducedMotionServerSnapshot() {
+  return false;
+}
+
+type ShowroomHeroProps = {
+  slides?: readonly HeroCarouselSlide[];
+  selectedBranchId?: string;
+  onExploreInShowroom?: (slug: string) => void;
 };
 
-/**
- * White premium showroom hero (Patch 3.9P-C). One featured motorcycle at a time
- * with a manual model strip — no auto-rotation, the customer chooses what to
- * view. Uses only existing transparent showroom assets and real catalog copy
- * (no invented data).
- *
- * Composition rules: the surface stays light (white showroom, not a dark
- * cinematic stage); the bike is staged on a soft CSS platform instead of being
- * boxed in a card; orange belongs to the single conversion CTA only.
- *
- * The active bike and its caption are keyed on the slug so React remounts them
- * on every switch, which replays the 300ms `animate-hero-swap` entrance.
- */
-export function ShowroomHero({ models }: { models: ShowroomModel[] }) {
-  const [activeSlug, setActiveSlug] = useState(models[0]?.slug ?? "");
-  const active = models.find((model) => model.slug === activeSlug) ?? models[0] ?? null;
+export function ShowroomHero({
+  slides = HERO_CAROUSEL_SLIDES,
+  selectedBranchId,
+  onExploreInShowroom,
+}: ShowroomHeroProps) {
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getReducedMotionServerSnapshot,
+  );
+
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [userPaused, setUserPaused] = useState(false);
+  const [interactionPaused, setInteractionPaused] = useState(false);
+  const [inViewport, setInViewport] = useState(true);
+  const [pageHidden, setPageHidden] = useState(false);
+
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const fillRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const elapsedMsRef = useRef(0);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const total = slides.length;
+  const safeIndex = total > 0 ? ((activeIndex % total) + total) % total : 0;
+  const activeSlide = slides[safeIndex] ?? null;
+
+  const paintProgressBars = useCallback(
+    (currentIdx: number, ratio01: number) => {
+      const clamped = Math.max(0, Math.min(1, ratio01));
+      fillRefs.current.forEach((el, idx) => {
+        if (!el) return;
+        if (idx < currentIdx) {
+          el.style.transform = "scaleX(1)";
+        } else if (idx === currentIdx) {
+          el.style.transform = `scaleX(${clamped.toFixed(4)})`;
+        } else {
+          el.style.transform = "scaleX(0)";
+        }
+      });
+    },
+    [],
+  );
+
+  const goToSlide = useCallback(
+    (targetIdx: number) => {
+      if (total <= 0) return;
+      const next = ((targetIdx % total) + total) % total;
+      elapsedMsRef.current = 0;
+      setActiveIndex(next);
+      paintProgressBars(next, 0);
+    },
+    [paintProgressBars, total],
+  );
+
+  // Preload next slide scene + motorcycle asset ahead of transition
+  useEffect(() => {
+    if (total <= 1 || typeof window === "undefined") return;
+    const nextSlide = slides[(safeIndex + 1) % total];
+    if (!nextSlide) return;
+
+    for (const url of [nextSlide.sceneSrc1080, nextSlide.bikeImageSrc]) {
+      if (url && !preloadedHeroUrls.has(url)) {
+        preloadedHeroUrls.add(url);
+        const img = new Image();
+        img.decoding = "async";
+        img.src = url;
+      }
+    }
+  }, [safeIndex, slides, total]);
+
+  // Pause when Hero scrolls out of view or browser tab goes to background
+  useEffect(() => {
+    const el = sectionRef.current;
+    const onVis = () => setPageHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+
+    let io: IntersectionObserver | null = null;
+    if (el && typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver(
+        ([entry]) => {
+          if (entry) setInViewport(entry.isIntersecting);
+        },
+        { threshold: 0.2 },
+      );
+      io.observe(el);
+    }
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      io?.disconnect();
+    };
+  }, []);
+
+  const isAutoPlaying =
+    !reducedMotion &&
+    !userPaused &&
+    !interactionPaused &&
+    inViewport &&
+    !pageHidden &&
+    total > 1;
+
+  // ~7s automatic rotation with GPU scaleX progress bar via requestAnimationFrame
+  useEffect(() => {
+    paintProgressBars(
+      safeIndex,
+      reducedMotion ? 1 : elapsedMsRef.current / SLIDE_DURATION_MS,
+    );
+
+    if (!isAutoPlaying) return;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(100, Math.max(0, now - lastTs));
+      lastTs = now;
+      elapsedMsRef.current += dt;
+
+      if (elapsedMsRef.current >= SLIDE_DURATION_MS) {
+        elapsedMsRef.current = 0;
+        const next = (safeIndex + 1) % total;
+        setActiveIndex(next);
+        paintProgressBars(next, 0);
+        return;
+      }
+
+      paintProgressBars(safeIndex, elapsedMsRef.current / SLIDE_DURATION_MS);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isAutoPlaying, paintProgressBars, reducedMotion, safeIndex, total]);
+
+  if (!activeSlide) return null;
+
+  const quoteHref = selectedBranchId
+    ? `/solicitar-informacion?moto=${encodeURIComponent(activeSlide.slug)}&sucursal=${encodeURIComponent(selectedBranchId)}`
+    : `/solicitar-informacion?moto=${encodeURIComponent(activeSlide.slug)}`;
 
   return (
-    <section className="relative overflow-hidden border-b border-slate-200 bg-white">
-      {/* Faint showroom texture; kept near-invisible so the surface reads white. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[url('/motomas/hero/background.webp')] bg-cover bg-center opacity-[0.05]"
-      />
-      {/* Soft brand washes: navy top-right, a whisper of orange bottom-left. */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_80%_-10%,rgba(18,40,76,0.08),transparent_60%),radial-gradient(90%_70%_at_-10%_110%,rgba(249,115,22,0.07),transparent_55%)]" />
+    <section
+      aria-label="Presentación principal de motocicletas MotoMas"
+      aria-roledescription="carousel"
+      className="v5-hero"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setInteractionPaused(false);
+        }
+      }}
+      onFocus={() => setInteractionPaused(true)}
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement).closest("button, a")) return;
+        swipeStartRef.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={(e) => {
+        const start = swipeStartRef.current;
+        swipeStartRef.current = null;
+        if (!start) return;
+        const dx = e.clientX - start.x;
+        const dy = e.clientY - start.y;
+        if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          goToSlide(dx < 0 ? safeIndex + 1 : safeIndex - 1);
+        }
+      }}
+      ref={sectionRef}
+    >
+      {/* Crossfading Nicaraguan & Automotive Studio Background Scenes */}
+      <div aria-hidden="true" className="v5-hero-scene-layer">
+        {slides.map((slide, idx) => (
+          <img
+            alt=""
+            className={cn(
+              "v5-hero-scene-img",
+              idx === safeIndex && "is-active",
+            )}
+            decoding={idx === 0 ? "sync" : "async"}
+            fetchPriority={idx === 0 ? "high" : "auto"}
+            height={756}
+            key={slide.slug}
+            loading={idx === 0 ? "eager" : "lazy"}
+            sizes="100vw"
+            src={slide.sceneSrc1080}
+            srcSet={`${slide.sceneSrc640} 640w, ${slide.sceneSrc1080} 1080w, ${slide.sceneSrc1600} 1600w`}
+            width={1344}
+          />
+        ))}
+      </div>
 
-      <div className="relative mx-auto grid max-w-[1240px] items-center gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-8 lg:px-8 lg:py-16">
-        <div className="animate-fade-up">
-          <PortalBadge tone="blue">MotoMas · Showroom</PortalBadge>
-          {/* 4xl at 375px overflowed with `leading-[1.05]`; step down on mobile. */}
-          <h1 className="mt-5 text-balance text-3xl font-bold leading-[1.1] tracking-tight text-slate-900 sm:text-5xl sm:leading-[1.05] xl:text-6xl">
-            Tu próxima moto te espera en MotoMas
+      {/* Upper Architectural Display Word — sits cleanly in sky/wall clearing */}
+      <div aria-hidden="true" className="v5-hero-sky-word" translate="no">
+        {activeSlide.backdropWord}
+      </div>
+
+      <div aria-hidden="true" className="v5-hero-scrim" />
+
+      {/* Non-Occluded Asymmetric Composition: Headline/Specs/CTAs never hidden behind bike */}
+      <div className="v5-hero-grid">
+        <div
+          aria-atomic="true"
+          aria-live={isAutoPlaying ? "off" : "polite"}
+          className="v5-hero-copy"
+        >
+          <div aria-hidden="true" className="v5-orange-rule mb-5" />
+          <h1 className="v5-hero-h1" translate="no">
+            {activeSlide.headline}
           </h1>
-          <span aria-hidden className="portal-rule mt-5 block w-20" />
-          <p className="mt-5 max-w-xl text-base leading-7 text-slate-600 sm:text-lg">
-            Explora el catálogo, solicita información y da seguimiento a tu
-            proceso en línea con un asesor de la sucursal que elijas.
-          </p>
+          <p className="v5-hero-telemetry">{activeSlide.telemetryLine}</p>
+          <p className="v5-hero-lead">{activeSlide.supportingCopy}</p>
 
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-            <Link
-              className={cn(btnAccent, "w-full sm:w-auto")}
-              href={active ? `/solicitar-informacion?moto=${active.slug}` : "/solicitar-informacion"}
-            >
-              Solicitar información
-              <ArrowRight className="h-4 w-4" />
+          <div className="mt-7 flex flex-wrap items-center gap-3">
+            <Link className="v5-cta-orange" href={quoteHref}>
+              <span>Solicitar información</span>
+              <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
-            <Link
-              className={cn(btnOutline, "w-full border-navy/25 text-navy hover:border-navy/40 hover:bg-navy/5 sm:w-auto")}
-              href="/catalogo"
-            >
-              Ver catálogo
-            </Link>
-          </div>
 
-          {/* Tertiary action: existing tracking route, text-level hierarchy. */}
-          <p className="mt-5 text-sm text-slate-600">
-            ¿Ya enviaste una solicitud?{" "}
-            <Link
-              className="inline-flex items-center gap-1 font-semibold text-navy transition-colors hover:text-navy-soft"
-              href="/consultar-expediente"
-            >
-              Consulta tu proceso
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </p>
-
-          {models.length > 1 ? (
-            <div className="mt-8">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Modelos destacados
-              </div>
-              <div
-                aria-label="Seleccionar modelo destacado"
-                className="mt-3 flex gap-3 overflow-x-auto pb-2"
-                role="group"
+            {onExploreInShowroom ? (
+              <button
+                className="v5-cta-ghost-dark"
+                onClick={() => onExploreInShowroom(activeSlide.slug)}
+                type="button"
               >
-                {models.map((model) => {
-                  const isActive = model.slug === active?.slug;
-                  return (
-                    <button
-                      aria-pressed={isActive}
-                      className={cn(
-                        "relative flex h-[4.5rem] w-[6.5rem] shrink-0 items-center justify-center rounded-xl border bg-white p-1.5 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40",
-                        isActive
-                          ? "border-navy bg-navy/5 ring-2 ring-navy/15"
-                          : "border-slate-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-sm motion-reduce:hover:translate-y-0",
-                      )}
-                      key={model.slug}
-                      onClick={() => setActiveSlug(model.slug)}
-                      title={model.name}
-                      type="button"
-                    >
-                      <img
-                        alt={model.name}
-                        className="max-h-full max-w-full object-contain"
-                        src={model.image}
-                      />
-                      {isActive ? (
-                        <span
-                          aria-hidden
-                          className="absolute inset-x-4 -bottom-0.5 h-0.5 rounded-full bg-orange-500"
-                        />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
+                <RotateCw aria-hidden="true" className="h-4 w-4 text-[#ff6e1a]" />
+                <span>Explorar en 360°</span>
+              </button>
+            ) : (
+              <Link
+                className="v5-cta-ghost-dark"
+                href={`/motocicletas/${activeSlide.slug}`}
+              >
+                <span>Ver ficha del modelo</span>
+              </Link>
+            )}
+          </div>
         </div>
 
-        {/* Product stage: the bike sits on a soft light platform, unboxed. */}
-        <div className="order-first lg:order-last">
-          <div className="relative mx-auto w-full max-w-[660px]">
-            {/* Halo behind the bike so it separates from the white surface. */}
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-1/2 h-3/4 -translate-y-1/2 bg-[radial-gradient(55%_55%_at_50%_50%,rgba(18,40,76,0.07),transparent_70%)]"
-            />
+        {/* Grounded Motorcycle Stage (omitted when background plate already renders integrated bike) */}
+        <div className="v5-hero-bike-stage">
+          {!activeSlide.fullPlateMode ? (
+            <>
+              <div aria-hidden="true" className="v5-hero-bike-ground" />
+              <img
+                alt={activeSlide.headline}
+                className="v5-hero-bike-img"
+                fetchPriority={safeIndex === 0 ? "high" : "auto"}
+                height={activeSlide.bikeImageHeight}
+                key={activeSlide.slug}
+                src={activeSlide.bikeImageSrc}
+                width={activeSlide.bikeImageWidth}
+              />
+            </>
+          ) : null}
+        </div>
+      </div>
 
-            <div className="relative flex aspect-[5/4] items-end justify-center sm:aspect-[4/3]">
-              {active ? (
-                <>
-                  <img
-                    alt={active.name}
-                    className="animate-hero-swap relative z-10 max-h-[92%] max-w-full object-contain drop-shadow-[0_28px_30px_rgba(2,6,23,0.20)]"
-                    key={active.slug}
-                    src={active.image}
+      {/* Synchronized Lower Horizon: Transport Controls + Per-Slide Progress Bars */}
+      <div className="v5-hero-horizon">
+        <div
+          aria-label="Controles de reproducción de portada"
+          className="v5-transport-group"
+        >
+          <button
+            aria-label="Motocicleta anterior"
+            className="v5-transport-btn"
+            onClick={() => goToSlide(safeIndex - 1)}
+            type="button"
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+          </button>
+
+          <button
+            aria-label={
+              userPaused || reducedMotion
+                ? "Reanudar rotación automática"
+                : "Pausar rotación automática"
+            }
+            aria-pressed={userPaused || reducedMotion}
+            className="v5-transport-btn"
+            disabled={reducedMotion}
+            onClick={() => setUserPaused((p) => !p)}
+            type="button"
+          >
+            {userPaused || reducedMotion ? (
+              <Play aria-hidden="true" className="h-3.5 w-3.5 text-[#ff6e1a]" />
+            ) : (
+              <Pause aria-hidden="true" className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            aria-label="Siguiente motocicleta"
+            className="v5-transport-btn"
+            onClick={() => goToSlide(safeIndex + 1)}
+            type="button"
+          >
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div
+          aria-label="Seleccionar escena de portada"
+          className="v5-waypoint-list"
+          role="tablist"
+        >
+          {slides.map((slide, idx) => {
+            const active = idx === safeIndex;
+            return (
+              <button
+                aria-selected={active}
+                className={cn("v5-waypoint", active && "is-active")}
+                key={slide.slug}
+                onClick={() => goToSlide(idx)}
+                role="tab"
+                type="button"
+              >
+                <span className="text-xs font-bold" translate="no">
+                  {slide.headline}
+                </span>
+                <span aria-hidden="true" className="v5-wp-track">
+                  <span
+                    className="v5-wp-fill"
+                    ref={(el) => {
+                      fillRefs.current[idx] = el;
+                    }}
+                    style={{
+                      transform:
+                        idx < safeIndex
+                          ? "scaleX(1)"
+                          : idx === safeIndex && reducedMotion
+                            ? "scaleX(1)"
+                            : "scaleX(0)",
+                    }}
                   />
-                  {/* Soft reflection under the bike, masked out quickly so the
-                      floor stays clean on the white surface. */}
-                  <div
-                    aria-hidden
-                    className="pointer-events-none absolute inset-x-0 top-full hidden justify-center opacity-[0.08] [mask-image:linear-gradient(to_bottom,rgba(0,0,0,0.8),transparent_55%)] lg:flex"
-                  >
-                    <img
-                      alt=""
-                      className="max-h-20 max-w-full -scale-y-100 object-contain blur-[2px]"
-                      src={active.image}
-                    />
-                  </div>
-                </>
-              ) : null}
-            </div>
-
-            {/* Light showroom platform: floor ellipse + contact shadow. */}
-            <div aria-hidden className="relative mx-auto -mt-2 h-10 w-[88%]">
-              <div className="absolute inset-x-0 top-0 mx-auto h-full w-full rounded-[100%] bg-[radial-gradient(50%_100%_at_50%_0%,rgba(15,23,42,0.16),rgba(15,23,42,0.05)_55%,transparent_75%)]" />
-              <div className="absolute inset-x-10 top-0 mx-auto h-3 rounded-[100%] bg-slate-900/15 blur-md" />
-            </div>
-
-            {active ? (
-              <div className="relative mt-5 text-center" key={`${active.slug}-caption`}>
-                <div className="animate-fade-in text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-                  {active.name}
-                </div>
-                {active.shortDescription ? (
-                  <p className="animate-fade-in mx-auto mt-1.5 max-w-md text-sm leading-6 text-slate-600">
-                    {active.shortDescription}
-                  </p>
-                ) : null}
-                <Link
-                  className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-navy transition-colors hover:text-navy-soft"
-                  href={`/motocicletas/${active.slug}`}
-                >
-                  Ver modelo
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </div>
-            ) : null}
-          </div>
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>

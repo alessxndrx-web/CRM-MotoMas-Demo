@@ -2,31 +2,33 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Menu, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronDown, Menu, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 
 import { PortalLogo } from "@/features/portal/components/portal-logo";
-import { btnPrimary } from "@/features/portal/components/ui";
-import { cn } from "@/lib/utils";
 
-const mainNav = [
-  { href: "/", label: "Inicio" },
-  { href: "/catalogo", label: "Catálogo" },
-  { href: "/consultar-expediente", label: "Consultar solicitud" },
-];
+const commercialNav = [
+  { href: "/#concesionario", matchPath: "/", label: "Concesionario 360°" },
+  { href: "/catalogo", matchPath: "/catalogo", label: "Catálogo" },
+  { href: "/#ingenieria", matchPath: null, label: "Ingeniería" },
+  { href: "/#sucursales", matchPath: null, label: "13 sucursales" },
+] as const;
 
 const trackingNav = [
+  { href: "/consultar-expediente", label: "Consultar solicitud" },
   { href: "/mi-credito", label: "Mi crédito" },
   { href: "/mi-reserva", label: "Mi reserva" },
   { href: "/mi-entrega", label: "Mi entrega" },
-];
+] as const;
 
 const preservedParams = ["codigo", "expediente", "telefono", "cedula"] as const;
 
 export function PublicHeader() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [open, setOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [clientMenuOpen, setClientMenuOpen] = useState(false);
+  const clientMenuRef = useRef<HTMLDivElement | null>(null);
 
   const trackingQuery = useMemo(() => {
     const params = new URLSearchParams();
@@ -34,105 +36,172 @@ export function PublicHeader() {
       const value = searchParams.get(key);
       if (value?.trim()) params.set(key, value.trim());
     });
-    const value = params.toString();
-    return value ? `?${value}` : "";
+    const str = params.toString();
+    return str ? `?${str}` : "";
   }, [searchParams]);
 
-  const isActive = (href: string) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href);
+  const isTrackingRoute = trackingNav.some((item) =>
+    pathname.startsWith(item.href),
+  );
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/85 backdrop-blur-md">
-      <div aria-hidden className="brand-rule h-0.5 w-full" />
-      <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-        <Link
-          className="flex shrink-0 items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40"
-          href="/"
-          onClick={() => setOpen(false)}
-        >
-          <PortalLogo className="h-11 sm:h-12" />
-          <span className="sr-only">MotoMas · Inicio</span>
-        </Link>
+    <header className="v5-header">
+      <div className="v5-header-inner">
+        <div className="flex items-center gap-8">
+          <Link
+            aria-label="MotoMas Nicaragua, ir al inicio"
+            className="inline-flex min-h-[44px] shrink-0 items-center"
+            href="/"
+            onClick={() => {
+              setMobileOpen(false);
+              setClientMenuOpen(false);
+            }}
+          >
+            <span className="v5-logo-plate">
+              <PortalLogo className="h-8 sm:h-9" />
+            </span>
+          </Link>
 
-        <nav aria-label="Navegación principal" className="hidden items-center gap-0.5 xl:flex">
-          {mainNav.map((item) => (
-            <NavLink key={item.href} active={isActive(item.href)} href={item.href}>
-              {item.label}
-            </NavLink>
-          ))}
-          {trackingNav.map((item) => (
-            <NavLink
-              key={item.href}
-              active={isActive(item.href)}
-              href={`${item.href}${trackingQuery}`}
+          <nav
+            aria-label="Navegación principal"
+            className="hidden items-center gap-7 lg:flex"
+          >
+            {commercialNav.map((item) => {
+              const active =
+                item.matchPath === "/"
+                  ? pathname === "/"
+                  : item.matchPath
+                    ? pathname.startsWith(item.matchPath)
+                    : false;
+              return (
+                <Link
+                  aria-current={active ? "page" : undefined}
+                  className="v5-nav-link"
+                  href={item.href}
+                  key={item.href}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="hidden items-center gap-4 lg:flex">
+          {/* Separated Client Tracking Menu */}
+          <div
+            className="relative"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setClientMenuOpen(false);
+              }
+            }}
+            ref={clientMenuRef}
+          >
+            <button
+              aria-current={isTrackingRoute ? "page" : undefined}
+              aria-expanded={clientMenuOpen}
+              aria-haspopup="menu"
+              className="v5-nav-link gap-1.5"
+              onClick={() => setClientMenuOpen((v) => !v)}
+              type="button"
             >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
+              <span>Acceso clientes</span>
+              <ChevronDown
+                aria-hidden="true"
+                className="h-3.5 w-3.5 text-[#ff6e1a]"
+              />
+            </button>
 
-        <div className="hidden xl:block">
-          <Link className={cn(btnPrimary, "h-11 px-5")} href="/solicitar-informacion">
+            {clientMenuOpen ? (
+              <div
+                aria-label="Seguimiento de trámites activos"
+                className="absolute right-0 top-full z-50 mt-1 w-56 border border-white/15 bg-[#050b18] p-1.5 shadow-2xl"
+                role="menu"
+              >
+                {trackingNav.map((item) => {
+                  const active = pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      aria-current={active ? "page" : undefined}
+                      className="block px-3.5 py-2.5 text-sm font-semibold text-[#c9d3e0] transition-colors hover:bg-white/10 hover:text-white"
+                      href={`${item.href}${trackingQuery}`}
+                      key={item.href}
+                      onClick={() => setClientMenuOpen(false)}
+                      role="menuitem"
+                    >
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+
+          <span aria-hidden="true" className="h-5 w-px bg-white/15" />
+
+          <Link className="v5-cta-orange min-h-[42px] px-5" href="/solicitar-informacion">
             Solicitar información
           </Link>
         </div>
 
         <button
           aria-controls="portal-mobile-nav"
-          aria-expanded={open}
-          aria-label={open ? "Cerrar menú" : "Abrir menú"}
-          className="grid h-11 w-11 place-items-center rounded-lg border border-slate-300 text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40 xl:hidden"
-          onClick={() => setOpen((value) => !value)}
+          aria-expanded={mobileOpen}
+          aria-label={mobileOpen ? "Cerrar menú de navegación" : "Abrir menú de navegación"}
+          className="grid h-11 w-11 place-items-center border border-white/20 text-white transition-colors hover:bg-white/10 lg:hidden"
+          onClick={() => setMobileOpen((v) => !v)}
           type="button"
         >
-          {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          {mobileOpen ? (
+            <X aria-hidden="true" className="h-5 w-5" />
+          ) : (
+            <Menu aria-hidden="true" className="h-5 w-5" />
+          )}
         </button>
       </div>
 
-      {open ? (
+      {mobileOpen ? (
         <div
-          className="animate-fade-in border-t border-slate-200 bg-white xl:hidden"
+          className="border-t border-white/15 bg-[#050b18] px-4 py-5 lg:hidden"
           id="portal-mobile-nav"
         >
-          <nav
-            aria-label="Navegación móvil"
-            className="mx-auto max-w-[1240px] px-4 py-4 sm:px-6"
-          >
-            <div className="grid gap-0.5">
-              {mainNav.map((item) => (
-                <MobileNavLink
-                  key={item.href}
-                  active={isActive(item.href)}
+          <nav aria-label="Navegación móvil" className="mx-auto max-w-[1380px]">
+            <div className="grid border-t border-white/15">
+              {commercialNav.map((item) => (
+                <Link
+                  className="border-b border-white/15 py-3.5 text-base font-bold text-white transition-colors hover:text-[#ff833a]"
                   href={item.href}
-                  onNavigate={() => setOpen(false)}
+                  key={item.href}
+                  onClick={() => setMobileOpen(false)}
                 >
                   {item.label}
-                </MobileNavLink>
+                </Link>
               ))}
             </div>
 
-            <div className="mt-4 border-t border-slate-100 pt-4">
-              <div className="px-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Seguimiento de solicitud
-              </div>
-              <div className="grid gap-0.5">
+            <div className="mt-5">
+              <p className="text-xs font-bold text-[#c9d3e0]">
+                Seguimiento de solicitud activa
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
                 {trackingNav.map((item) => (
-                  <MobileNavLink
-                    key={item.href}
-                    active={isActive(item.href)}
+                  <Link
+                    className="border border-white/15 bg-white/[0.03] px-3 py-2.5 text-sm font-semibold text-[#c9d3e0] transition-colors hover:border-[#ff6e1a] hover:text-white"
                     href={`${item.href}${trackingQuery}`}
-                    onNavigate={() => setOpen(false)}
+                    key={item.href}
+                    onClick={() => setMobileOpen(false)}
                   >
                     {item.label}
-                  </MobileNavLink>
+                  </Link>
                 ))}
               </div>
             </div>
 
             <Link
-              className={cn(btnPrimary, "mt-5 w-full")}
+              className="v5-cta-orange mt-5 w-full"
               href="/solicitar-informacion"
-              onClick={() => setOpen(false)}
+              onClick={() => setMobileOpen(false)}
             >
               Solicitar información
             </Link>
@@ -140,67 +209,5 @@ export function PublicHeader() {
         </div>
       ) : null}
     </header>
-  );
-}
-
-function NavLink({
-  active,
-  href,
-  children,
-}: {
-  active: boolean;
-  href: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Link
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "relative rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40",
-        active ? "text-slate-900" : "text-slate-600 hover:text-slate-900",
-      )}
-      href={href}
-    >
-      {children}
-      <span
-        aria-hidden
-        className={cn(
-          "absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full bg-orange-500 transition-transform duration-150",
-          active ? "scale-x-100" : "scale-x-0",
-        )}
-      />
-    </Link>
-  );
-}
-
-function MobileNavLink({
-  active,
-  href,
-  children,
-  onNavigate,
-}: {
-  active: boolean;
-  href: string;
-  children: React.ReactNode;
-  onNavigate: () => void;
-}) {
-  return (
-    <Link
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "relative rounded-xl px-4 py-3 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/40",
-        active ? "bg-navy/5 text-navy" : "text-slate-700 hover:bg-slate-50",
-      )}
-      href={href}
-      onClick={onNavigate}
-    >
-      {active ? (
-        <span
-          aria-hidden
-          className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-orange-500"
-        />
-      ) : null}
-      {children}
-    </Link>
   );
 }

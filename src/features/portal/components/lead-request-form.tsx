@@ -1,11 +1,14 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element */
+
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, ClipboardList, ShieldCheck } from "lucide-react";
+import { CheckCircle2, ClipboardList, RotateCw, ShieldCheck } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { motorcycles } from "@/data/catalog/motorcycles";
+import { getShowroomV5ModelBySlug } from "@/data/catalog/showroom-v5";
 import {
   desiredBranches,
   leadOriginChannels,
@@ -32,6 +35,7 @@ import { cn } from "@/lib/utils";
 
 type LeadRequestFormProps = {
   initialMotorcycleSlug?: string | null;
+  initialBranchId?: string | null;
 };
 
 const emptyValues: LeadRequestFormValues = {
@@ -46,15 +50,22 @@ const emptyValues: LeadRequestFormValues = {
 
 type FormErrors = Partial<Record<keyof LeadRequestFormValues, string>>;
 
-export function LeadRequestForm({ initialMotorcycleSlug }: LeadRequestFormProps) {
+export function LeadRequestForm({
+  initialMotorcycleSlug,
+  initialBranchId,
+}: LeadRequestFormProps) {
   const searchParams = useSearchParams();
   const campaignId = searchParams.get("campaignId");
   const initialMotoExists = motorcycles.some(
     (motorcycle) => motorcycle.slug === initialMotorcycleSlug,
   );
+  const validInitialBranch = desiredBranches.find(
+    (branch) => branch.id === initialBranchId,
+  );
   const [values, setValues] = useState<LeadRequestFormValues>({
     ...emptyValues,
     motoSlug: initialMotoExists ? initialMotorcycleSlug ?? "" : "",
+    sucursalDeseada: validInitialBranch ? validInitialBranch.id : "",
   });
   const [createdLead, setCreatedLead] = useState<CreatedLeadSummary | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -63,6 +74,13 @@ export function LeadRequestForm({ initialMotorcycleSlug }: LeadRequestFormProps)
   const selectedMotorcycle = useMemo(
     () => motorcycles.find((motorcycle) => motorcycle.slug === values.motoSlug),
     [values.motoSlug],
+  );
+  const selectedV5Model = useMemo(
+    () =>
+      selectedMotorcycle
+        ? getShowroomV5ModelBySlug(selectedMotorcycle.slug)
+        : null,
+    [selectedMotorcycle],
   );
 
   function updateValue<K extends keyof LeadRequestFormValues>(
@@ -383,6 +401,38 @@ export function LeadRequestForm({ initialMotorcycleSlug }: LeadRequestFormProps)
       </div>
 
       <aside className="space-y-5 lg:sticky lg:top-28">
+        {selectedMotorcycle && selectedV5Model ? (
+          <PortalCard className="p-5">
+            <div className="flex items-center gap-4">
+              <img
+                alt={selectedMotorcycle.name}
+                className="h-20 w-28 shrink-0 object-contain"
+                height={145}
+                src={selectedV5Model.cutoutThumbSrc}
+                width={210}
+              />
+              <div className="min-w-0">
+                <span className="text-xs font-semibold text-slate-500">
+                  Modelo seleccionado
+                </span>
+                <strong
+                  className="mt-0.5 block truncate text-base font-extrabold text-slate-900"
+                  translate="no"
+                >
+                  {selectedMotorcycle.name}
+                </strong>
+                <Link
+                  className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-navy hover:text-orange-600"
+                  href={`/motocicletas/${selectedMotorcycle.slug}`}
+                >
+                  <RotateCw aria-hidden="true" className="h-3 w-3 text-orange-500" />
+                  <span>Ver modelo en showroom</span>
+                </Link>
+              </div>
+            </div>
+          </PortalCard>
+        ) : null}
+
         <PortalCard className="p-6">
           <div className="grid h-11 w-11 place-items-center rounded-xl bg-navy/5 text-navy">
             <ShieldCheck className="h-5 w-5" />
