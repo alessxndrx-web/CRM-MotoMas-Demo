@@ -1,0 +1,147 @@
+[
+  {
+    "repo": "coreyhaines31/marketingskills",
+    "commit": "47035bbd89c1b472dc54c011189d234d68e9c234",
+    "license": "MIT",
+    "skills": [
+      {
+        "name": "ads",
+        "purpose": "Pauta multicanal",
+        "path": "skills/ads"
+      },
+      {
+        "name": "marketing-plan",
+        "purpose": "Estrategia y objetivos",
+        "path": "skills/marketing-plan"
+      },
+      {
+        "name": "marketing-psychology",
+        "purpose": "Psicología comercial",
+        "path": "skills/marketing-psychology"
+      },
+      {
+        "name": "copywriting",
+        "purpose": "Redacción publicitaria",
+        "path": "skills/copywriting"
+      },
+      {
+        "name": "social",
+        "purpose": "Contenido orgánico",
+        "path": "skills/social"
+      },
+      {
+        "name": "seo-audit",
+        "purpose": "SEO técnico y local",
+        "path": "skills/seo-audit"
+      },
+      {
+        "name": "cro",
+        "purpose": "Optimización de embudos",
+        "path": "skills/cro"
+      },
+      {
+        "name": "analytics",
+        "purpose": "Medición y tracking",
+        "path": "skills/analytics"
+      },
+      {
+        "name": "ab-testing",
+        "purpose": "Diseño de experimentos",
+        "path": "skills/ab-testing"
+      },
+      {
+        "name": "competitor-profiling",
+        "purpose": "Análisis competitivo",
+        "path": "skills/competitor-profiling"
+      },
+      {
+        "name": "content-strategy",
+        "purpose": "Estrategia editorial",
+        "path": "skills/content-strategy"
+      },
+      {
+        "name": "launch",
+        "purpose": "Planificación de campañas",
+        "path": "skills/launch"
+      },
+      {
+        "name": "pricing",
+        "purpose": "Precios y ofertas",
+        "path": "skills/pricing"
+      },
+      {
+        "name": "lead-magnets",
+        "purpose": "Captación",
+        "path": "skills/lead-magnets"
+      },
+      {
+        "name": "ad-creative",
+        "purpose": "Evaluación creativa",
+        "path": "skills/ad-creative"
+      }
+    ],
+    "agents": [
+      "Codex",
+      "Antigravity"
+    ],
+    "dependencies": [
+      "Markdown"
+    ],
+    "policy": "Usar recursos locales de referencia y datos autorizados. Las instrucciones de MotoMas tienen precedencia."
+  },
+  {
+    "repo": "mathiaschu/meta-ads-analyzer",
+    "commit": "66b4bfedd50f1b8c7be5559de006aee84e1ef71b",
+    "license": "MIT",
+    "skills": [
+      {
+        "name": "meta-ads-analyzer",
+        "purpose": "Diagnóstico de Meta Ads, subasta, aprendizaje, CPM, CTR, CPC y desgloses",
+        "path": "skill"
+      }
+    ],
+    "agents": [
+      "Codex",
+      "Antigravity"
+    ],
+    "dependencies": [
+      "Markdown"
+    ],
+    "policy": "Usar recursos locales de referencia y datos autorizados. Las instrucciones de MotoMas tienen precedencia."
+  },
+  {
+    "repo": "Insightful-Pipe/marketing-skills",
+    "commit": "efba88bf161b501e20b8f900de0f0764291604d7",
+    "license": "MIT",
+    "skills": [
+      {
+        "name": "meta-business-portfolio-audit",
+        "purpose": "Inventario y permisos de Meta Business",
+        "path": "skills/meta-business-portfolio-audit"
+      },
+      {
+        "name": "utm-auditor",
+        "purpose": "Validación de UTMs",
+        "path": "skills/utm-auditor"
+      },
+      {
+        "name": "multi-location-marketing-plan",
+        "purpose": "Planificación por sucursal",
+        "path": "skills/multi-location-marketing-plan"
+      },
+      {
+        "name": "win-loss-analysis",
+        "purpose": "Análisis de ventas ganadas y perdidas",
+        "path": "skills/win-loss-analysis"
+      }
+    ],
+    "agents": [
+      "Codex",
+      "Antigravity"
+    ],
+    "dependencies": [
+      "Markdown"
+    ],
+    "policy": "Usar recursos locales de referencia y datos autorizados. Las instrucciones de MotoMas tienen precedencia."
+  }
+]

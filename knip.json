@@ -50,7 +50,9 @@
     "e2e/**/*.ts",
 
     // The POS hardware bridge — a standalone Node process, not part of the app.
-    "tools/pos-bridge/*.mjs"
+    "tools/pos-bridge/*.mjs",
+    "marketing-intelligence/tests/*.test.mjs",
+    "marketing-intelligence/connectors/crm-search.mjs"
   ],
 
   "project": [
@@ -58,6 +60,8 @@
     "e2e/**/*.ts",
     "prisma/**/*.{ts,mjs}",
     "tools/**/*.mjs",
+    "marketing-intelligence/connectors/*.mjs",
+    "marketing-intelligence/tests/*.mjs",
     "*.{ts,mjs}"
   ],
 

@@ -1,0 +1,22 @@
+use_default_settings:
+  engines:
+    keep_only:
+      - wikipedia
+general:
+  instance_name: MotoMas Research
+  contact_url: https://motomas.info/
+  enable_metrics: false
+search:
+  safe_search: 1
+  autocomplete: ""
+  formats: [html, json]
+server:
+  limiter: false
+  image_proxy: false
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0
+  useragent_suffix: "MotoMas-Research/1.0 (+https://motomas.info)"
+engines:
+  - name: wikipedia
+    display_type: [list]
