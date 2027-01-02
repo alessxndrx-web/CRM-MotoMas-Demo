@@ -1,0 +1,51 @@
+{
+  "name": "MotoMas · Revisión de rendimiento publicitario",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ad-deterioration-trigger",
+      "name": "Iniciar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH daily AS (SELECT fecha, campana, moneda, sum(inversion)/NULLIF(sum(conversaciones),0) AS costo FROM reporting.campanas GROUP BY fecha,campana,moneda), compared AS (SELECT *, lag(costo) OVER (PARTITION BY campana,moneda ORDER BY fecha) AS previo FROM daily) SELECT * FROM compared WHERE previo > 0 AND costo > previo * 1.25",
+        "options": {}
+      },
+      "id": "ad-deterioration-read",
+      "name": "Leer vistas demo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Iniciar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Leer vistas demo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false,
+    "timezone": "America/Managua"
+  },
+  "active": false,
+  "id": "motomas-ad-deterioration"
+}

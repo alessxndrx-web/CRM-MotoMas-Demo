@@ -1,0 +1,10 @@
+{
+  "name": "motomas-marketing-mcp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@brave/brave-search-mcp-server": "2.2.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  }
+}

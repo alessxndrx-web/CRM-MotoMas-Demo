@@ -176,6 +176,7 @@ export default async function MarketingPage({
                 consolidados. Sólo lectura, sin datos de contacto.
               </p>
             </div>
+            <Link href="/panel/marketing/inteligencia"><Button variant="secondary">Abrir inteligencia comercial</Button></Link>
             <Link href="/panel/marketing/vision">
               <Button variant="secondary">Abrir visión comercial</Button>
             </Link>

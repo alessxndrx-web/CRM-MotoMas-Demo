@@ -1,0 +1,51 @@
+{
+  "name": "MotoMas · Revisión de pendientes comerciales",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "lead-follow-up-trigger",
+      "name": "Iniciar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT fecha, sucursal, asesor, pendientes, primera_respuesta_seg FROM reporting.operacion WHERE pendientes > 0 ORDER BY pendientes DESC",
+        "options": {}
+      },
+      "id": "lead-follow-up-read",
+      "name": "Leer vistas demo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Iniciar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Leer vistas demo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false,
+    "timezone": "America/Managua"
+  },
+  "active": false,
+  "id": "motomas-lead-follow-up"
+}
